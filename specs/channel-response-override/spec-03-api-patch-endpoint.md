@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-30
+---
+
 # spec-03-api-request-response-endpoint
 
 ## Goal

@@ -1,3 +1,8 @@
+---
+status: done
+completed: 2026-10-30
+---
+
 # spec-05-ui-request-response-edit
 
 ## Goal

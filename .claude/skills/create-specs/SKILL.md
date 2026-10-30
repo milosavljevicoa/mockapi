@@ -101,6 +101,7 @@ When the user chooses **Save**, spawn an **Agent** with this prompt (fill in the
 > 1. Write `specs/<SCOPE-KEY>/plan.md` — the full implementation plan verbatim, no changes.
 > 2. Identify the independent units of work in the plan. A unit is independent when it can be implemented, reviewed, and merged without waiting for another unit from this scope (shared scaffolding that everything else builds on is its own unit). Name each unit clearly.
 > 3. For each unit, write `specs/<SCOPE-KEY>/spec-NN-<slug>.md` (zero-padded index, e.g. `spec-01-add-migration.md`) using this structure:
+>    - **Frontmatter** — begin the file with YAML frontmatter containing `status: pending`. When the spec is completed, this field should be changed to `status: done` and a `completed: <YYYY-MM-DD>` line added.
 >    - **Goal** — one sentence: what this spec accomplishes and why.
 >    - **Context** — what the engineer needs to know before starting (relevant domain rules, existing code to read, assumptions baked into this spec).
 >    - **Out of scope** — what is explicitly NOT part of this spec (to prevent over-reach).
