@@ -6,7 +6,6 @@ import (
 	"log"
 	"mockapi/handler"
 	"mockapi/store"
-	"mockapi/ui"
 	"net/http"
 	"os"
 	"strconv"
@@ -37,16 +36,8 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	// GET / → redirect to dashboard.
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/_/", http.StatusFound)
-	})
-
 	// Dashboard API routes.
 	mux.Handle("/_/api/", handler.NewAPIHandler(st))
-
-	// Embedded UI.
-	mux.Handle("/_/", http.StripPrefix("/_/", ui.Handler()))
 
 	// Capture handler — catch-all for slug-based routes.
 	mux.Handle("/", handler.CaptureLogger(handler.ServeCapture(st), *verbose))
