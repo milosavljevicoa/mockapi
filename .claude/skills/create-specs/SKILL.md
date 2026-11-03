@@ -87,7 +87,7 @@ Present the revised plan to the user with these options:
 
 When the user chooses **Save**, spawn an **Agent** with this prompt (fill in the bracketed values from context):
 
-> You are a software engineering manager. Your job is to decompose an implementation plan into a set of independent, self-contained specs — one per logical unit of work — so that any engineer can pick up a single spec and execute it without reading the others.
+> You are a software engineering manager. Your job is to decompose an implementation plan into a compact set of self-contained specs — one per meaningful unit of work — so that any engineer can pick up a single spec and execute it without reading the others.
 >
 > **Scope key:** `<SCOPE-KEY>` — `<one-line summary>`
 > **Scope summary:** `<scope summary from Phase 1>`
@@ -99,11 +99,16 @@ When the user chooses **Save**, spawn an **Agent** with this prompt (fill in the
 > Do the following, in order:
 >
 > 1. Write `specs/<SCOPE-KEY>/plan.md` — the full implementation plan verbatim, no changes.
-> 2. Identify the independent units of work in the plan. A unit is independent when it can be implemented, reviewed, and merged without waiting for another unit from this scope (shared scaffolding that everything else builds on is its own unit). Name each unit clearly.
+> 2. Identify the units of work, then apply these compaction rules before writing any spec files:
+>    - **Absorb thin scaffolding** — a step whose entire content is a single command or config file (e.g. `go mod init`, `package.json`, `.env`) is not a standalone spec; fold it as a prerequisite step into the first spec that builds on it.
+>    - **Merge tightly-coupled files** — files that share identifiers (element IDs, CSS class names, exported types, event names) and cannot be reviewed independently without the others belong in one spec. Example: `index.html` + `app.js` + `style.css` that reference the same IDs and class names → one "frontend" spec.
+>    - **Keep implementation with its tests** — unit tests for a module belong in the same spec as that module, not a separate one.
+>    - **Split only on real seams** — split when two units can genuinely be implemented, reviewed, and merged by different engineers on different days without coordination. If splitting creates more cross-spec coupling than it removes, merge instead.
+>    - **Aim for the minimum number of specs** that preserves those real seams. For a small-to-medium scope this is often 2–4 specs, not 6–10.
 > 3. For each unit, write `specs/<SCOPE-KEY>/spec-NN-<slug>.md` (zero-padded index, e.g. `spec-01-add-migration.md`) using this structure:
 >    - **Frontmatter** — begin the file with YAML frontmatter containing `status: pending`. When the spec is completed, this field should be changed to `status: done` and a `completed: <YYYY-MM-DD>` line added.
 >    - **Goal** — one sentence: what this spec accomplishes and why.
->    - **Context** — what the engineer needs to know before starting (relevant domain rules, existing code to read, assumptions baked into this spec).
+>    - **Context** — what the engineer needs to know before starting (relevant domain rules, existing code to read, assumptions baked into this spec). When a spec covers multiple files that share identifiers or types, list those contracts explicitly here.
 >    - **Out of scope** — what is explicitly NOT part of this spec (to prevent over-reach).
 >    - **Steps** — numbered, file-level actions identical in detail to the source plan steps, but only the ones belonging to this unit.
 >    - **Acceptance criteria** — bullet list of observable outcomes that confirm the spec is done.
