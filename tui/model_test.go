@@ -315,7 +315,7 @@ func TestScreenAlwaysFillsTheTerminalExactly(t *testing.T) {
 	a := newAppInNormalMode(t)
 	states := map[string]func(){
 		"normal":         func() {},
-		"long notice":    func() { a.model.setNotice(strings.Repeat("very long 世界 ", 50), true) },
+		"long notice":    func() { a.model.showError(strings.Repeat("very long 世界 ", 50)) },
 		"notice, prompt": func() { a.model.askPrompt("Slug", strings.Repeat("x", 200), nil) },
 		"confirm":        func() { a.model.askConfirm("Clear 12 Requests from "+strings.Repeat("a", 50)+"?", nil) },
 		"help":           a.model.openHelp,
@@ -355,7 +355,7 @@ func TestScreenAlwaysFillsTheTerminalExactly(t *testing.T) {
 func openLongRuleForm(m *Model, notice string) {
 	target := ruleTarget{slug: "abc", method: "POST", path: strings.Repeat("/long 世界", 200)}
 	m.overlay = newRuleForm(target, 200, strings.Repeat("long 世界 line\n", 100))
-	m.setNotice(notice, true)
+	m.showError(notice)
 }
 
 func TestStoreChangesUpdateTheScreenWithoutAKeyPress(t *testing.T) {

@@ -26,10 +26,10 @@ func (m *Model) copyText(text, what string) tea.Cmd {
 
 func (m *Model) finishCopy(done copyDoneMsg) {
 	if done.err != nil {
-		m.setNotice(done.err.Error(), true)
+		m.showError(done.err.Error())
 		return
 	}
-	m.setNotice("copied "+done.what, false)
+	m.showNotice("copied " + done.what)
 }
 
 // copyWithSystemClipboard does nothing on systems other than macOS, where only

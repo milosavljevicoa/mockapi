@@ -1,11 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 )
@@ -15,7 +17,13 @@ const (
 
 	minRuleStatus = 200
 	maxRuleStatus = 599
+
+	defaultResponseStatus = http.StatusOK
+	defaultResponseBody   = "{}"
 )
+
+// ruleKey is the exact combination that a response rule applies to.
+type ruleKey struct{ slug, method, path string }
 
 type responseRule struct {
 	status int
@@ -24,29 +32,28 @@ type responseRule struct {
 
 // Store is a thread-safe in-memory store for channels and requests.
 type Store struct {
-	mu       sync.RWMutex
-	channels map[string]*Channel
-	requests []*Request
-	rejected []*RejectedRequest
-	rules    map[string]*responseRule
-	cap      int
-	changes  chan struct{}
+	mu         sync.RWMutex
+	channels   map[string]*Channel
+	requests   []*Request
+	rejected   []*RejectedRequest
+	rules      map[ruleKey]responseRule
+	requestCap int
+	changes    chan struct{}
 }
 
 // New creates a new Store with the given global request capacity.
-func New(cap int) *Store {
+func New(requestCap int) *Store {
 	return &Store{
-		channels: make(map[string]*Channel),
-		requests: make([]*Request, 0),
-		rules:    make(map[string]*responseRule),
-		cap:      cap,
-		changes:  make(chan struct{}, 1),
+		channels:   make(map[string]*Channel),
+		rules:      make(map[ruleKey]responseRule),
+		requestCap: requestCap,
+		changes:    make(chan struct{}, 1),
 	}
 }
 
 // Cap returns the maximum number of requests kept across all channels.
 func (s *Store) Cap() int {
-	return s.cap
+	return s.requestCap
 }
 
 // Changes signals that stored data has changed since the last receive. Several
@@ -62,48 +69,33 @@ func (s *Store) signalChange() {
 	}
 }
 
-// GetOrCreateChannel returns the channel for the given slug, creating it if
-// it does not already exist. Thread-safe.
-func (s *Store) GetOrCreateChannel(slug string) *Channel {
-	// Optimistic read first.
-	s.mu.RLock()
-	ch, ok := s.channels[slug]
-	s.mu.RUnlock()
-	if ok {
-		return ch
-	}
-
+// EnsureChannel creates a channel with the given slug unless it already exists.
+func (s *Store) EnsureChannel(slug string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Double-check after acquiring write lock.
-	if ch, ok = s.channels[slug]; ok {
-		return ch
+
+	if _, ok := s.channels[slug]; !ok {
+		s.addChannel(slug)
 	}
-	ch = &Channel{
-		Slug:      slug,
-		CreatedAt: time.Now().UTC(),
-	}
-	s.channels[slug] = ch
-	s.signalChange()
-	return ch
 }
 
-// CreateChannel explicitly creates a channel with the given slug.
-// Returns an error if the slug already exists.
-func (s *Store) CreateChannel(slug string) (*Channel, error) {
+// CreateChannel creates a channel with the given slug. It returns an error if
+// the slug already exists.
+func (s *Store) CreateChannel(slug string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, ok := s.channels[slug]; ok {
-		return nil, errors.New("channel already exists")
+		return errors.New("channel already exists")
 	}
-	ch := &Channel{
-		Slug:      slug,
-		CreatedAt: time.Now().UTC(),
-	}
-	s.channels[slug] = ch
+	s.addChannel(slug)
+	return nil
+}
+
+// addChannel must be called with the write lock held.
+func (s *Store) addChannel(slug string) {
+	s.channels[slug] = &Channel{Slug: slug, CreatedAt: time.Now().UTC()}
 	s.signalChange()
-	return ch, nil
 }
 
 // GetChannel returns the channel for the given slug.
@@ -121,36 +113,20 @@ func (s *Store) ListChannels() []*Channel {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	// Build a map of slug -> latest request time.
-	latest := make(map[string]time.Time, len(s.channels))
+	latestRequestAt := make(map[string]time.Time, len(s.channels))
 	for _, r := range s.requests {
-		if t, ok := latest[r.ChannelSlug]; !ok || r.ReceivedAt.After(t) {
-			latest[r.ChannelSlug] = r.ReceivedAt
+		if r.ReceivedAt.After(latestRequestAt[r.ChannelSlug]) {
+			latestRequestAt[r.ChannelSlug] = r.ReceivedAt
 		}
 	}
 
-	channels := make([]*Channel, 0, len(s.channels))
-	for _, ch := range s.channels {
-		channels = append(channels, ch)
-	}
-
-	sort.Slice(channels, func(i, j int) bool {
-		ti := latest[channels[i].Slug]
-		tj := latest[channels[j].Slug]
-		if ti.IsZero() && tj.IsZero() {
-			// Both have no requests; sort by creation time descending.
-			return channels[i].CreatedAt.After(channels[j].CreatedAt)
-		}
-		if ti.IsZero() {
-			return false // i has no requests, j does — j wins
-		}
-		if tj.IsZero() {
-			return true // i has requests, j doesn't — i wins
-		}
-		return ti.After(tj)
+	// A channel without requests has the zero time, which sorts after all others.
+	return slices.SortedFunc(maps.Values(s.channels), func(a, b *Channel) int {
+		return cmp.Or(
+			latestRequestAt[b.Slug].Compare(latestRequestAt[a.Slug]),
+			b.CreatedAt.Compare(a.CreatedAt),
+		)
 	})
-
-	return channels
 }
 
 // AddRequest appends a request to the global slice. If the global cap is
@@ -159,7 +135,7 @@ func (s *Store) AddRequest(r *Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.requests = appendCapped(s.requests, r, s.cap)
+	s.requests = appendCapped(s.requests, r, s.requestCap)
 	s.signalChange()
 }
 
@@ -211,10 +187,7 @@ func (s *Store) GetRequests(slug string) []*Request {
 		}
 	}
 
-	// Reverse so newest is first (the global slice is oldest-first).
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
-	}
+	slices.Reverse(out)
 	return out
 }
 
@@ -236,29 +209,11 @@ func (s *Store) ClearRequests(slug string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	out := s.requests[:0]
-	for _, r := range s.requests {
-		if r.ChannelSlug != slug {
-			out = append(out, r)
-		}
+	countBefore := len(s.requests)
+	s.requests = slices.DeleteFunc(s.requests, func(r *Request) bool { return r.ChannelSlug == slug })
+	if len(s.requests) < countBefore {
+		s.signalChange()
 	}
-	// Nil out the tail of the backing array so the GC can reclaim evicted
-	// *Request pointers that are no longer reachable through s.requests.
-	tail := s.requests[len(out):]
-	if len(tail) == 0 {
-		return
-	}
-	for i := range tail {
-		tail[i] = nil
-	}
-	s.requests = out
-	s.signalChange()
-}
-
-// ruleKey joins its parts with a null byte, which cannot appear in a slug or
-// an HTTP method, so distinct combinations never collide.
-func ruleKey(slug, method, path string) string {
-	return slug + "\x00" + method + "\x00" + path
 }
 
 // HasResponseRule reports whether a rule is set for the given
@@ -266,21 +221,20 @@ func ruleKey(slug, method, path string) string {
 func (s *Store) HasResponseRule(slug, method, path string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	_, ok := s.rules[ruleKey(slug, method, path)]
+	_, ok := s.rules[ruleKey{slug, method, path}]
 	return ok
 }
 
 // GetResponseRule returns the configured response for a channel+method+path
-// combination. When no rule has been set it falls back to 200 with an empty
-// JSON object so callers always get a usable response.
+// combination, or the default response when no rule has been set.
 func (s *Store) GetResponseRule(slug, method, path string) (int, []byte) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if r, ok := s.rules[ruleKey(slug, method, path)]; ok {
+	if r, ok := s.rules[ruleKey{slug, method, path}]; ok {
 		return r.status, slices.Clone(r.body)
 	}
-	return 200, []byte("{}")
+	return defaultResponseStatus, []byte(defaultResponseBody)
 }
 
 // SetResponseRule upserts a response rule for the given channel+method+path
@@ -300,7 +254,7 @@ func (s *Store) SetResponseRule(slug, method, path string, status int, body []by
 	if _, ok := s.channels[slug]; !ok {
 		return fmt.Errorf("channel %q not found", slug)
 	}
-	s.rules[ruleKey(slug, method, path)] = &responseRule{status: status, body: slices.Clone(body)}
+	s.rules[ruleKey{slug, method, path}] = responseRule{status: status, body: slices.Clone(body)}
 	s.signalChange()
 	return nil
 }
@@ -311,7 +265,7 @@ func (s *Store) DeleteResponseRule(slug, method, path string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := ruleKey(slug, method, path)
+	key := ruleKey{slug, method, path}
 	if _, ok := s.rules[key]; !ok {
 		return false
 	}

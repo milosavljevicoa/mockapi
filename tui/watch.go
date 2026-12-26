@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
 
@@ -28,19 +27,19 @@ func (m *Model) toggleView() {
 	m.view = viewWatch
 }
 
-func (m *Model) handleWatchKey(key string) tea.Cmd {
+func (m *Model) handleWatchKey(key string) {
 	switch key {
 	case "/":
 		m.startWatchFilter()
-		return nil
+		return
 	case "esc":
 		m.watch.filter = ""
-		return nil
+		return
 	}
 
 	page := m.watchPage()
 	if len(page.entries) == 0 {
-		return nil
+		return
 	}
 	position := m.watchPosition(page)
 	switch key {
@@ -54,14 +53,13 @@ func (m *Model) handleWatchKey(key string) tea.Cmd {
 		m.followWatch()
 	case "ctrl+d":
 		if m.watch.isPaused || page.hasLinesBelow(page.indexOf(position), position.row) {
-			m.pauseWatchAt(page.scrollDown(position, max(1, page.height/2)))
+			m.pauseWatchAt(page.scrollDown(position, page.half()))
 		}
 	case "ctrl+u":
-		m.pauseWatchAt(page.scrollUp(position, max(1, page.height/2)))
+		m.pauseWatchAt(page.scrollUp(position, page.half()))
 	case "enter":
 		m.openWatchEntry(page.entries[page.indexOf(position)])
 	}
-	return nil
 }
 
 func (m *Model) pauseWatchAt(position watchPosition) {
@@ -83,10 +81,10 @@ func (m *Model) followWatch() {
 
 func (m *Model) openWatchEntry(e *watchEntry) {
 	if e.isRejected() {
-		m.setNotice("nothing to open: a Rejected Request belongs to no Channel", false)
+		m.showNotice("nothing to open: a Rejected Request belongs to no Channel")
 		return
 	}
-	m.openRequest(openRequestMsg{slug: e.slug, id: e.id})
+	m.openRequest(e.slug, e.id)
 }
 
 // startWatchFilter filters while the user types. The position they started from

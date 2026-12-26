@@ -10,12 +10,12 @@ import (
 
 func (m *Model) withFocusedRequest(act func(m *Model, r *store.Request) tea.Cmd) tea.Cmd {
 	if m.inspect.focus == paneChannels {
-		m.setNotice("move to Requests or Detail first", false)
+		m.showNotice("move to Requests or Detail first")
 		return nil
 	}
 	request, ok := m.selectedRequest()
 	if !ok {
-		m.setNotice("no Request is selected", false)
+		m.showNotice("no Request is selected")
 		return nil
 	}
 	return act(m, request)
@@ -23,7 +23,7 @@ func (m *Model) withFocusedRequest(act func(m *Model, r *store.Request) tea.Cmd)
 
 func (m *Model) copyRequestBody(r *store.Request) tea.Cmd {
 	if len(r.Body) == 0 {
-		m.setNotice("this Request has no body to copy", false)
+		m.showNotice("this Request has no body to copy")
 		return nil
 	}
 	return m.copyText(string(r.Body), fmt.Sprintf("the body (%d bytes)", len(r.Body)))
@@ -57,12 +57,12 @@ func (m *Model) editResponseRule(r *store.Request) tea.Cmd {
 func (m *Model) askDeleteResponseRule(r *store.Request) tea.Cmd {
 	target := targetOf(r)
 	if !m.store.HasResponseRule(target.slug, target.method, target.path) {
-		m.setNotice("no Response Rule to delete for "+target.shortLabel(), false)
+		m.showNotice("no Response Rule to delete for " + target.shortLabel())
 		return nil
 	}
 	m.askConfirm("Delete the Response Rule for "+target.shortLabel()+"?", func(m *Model) tea.Cmd {
 		m.store.DeleteResponseRule(target.slug, target.method, target.path)
-		m.setNotice("deleted the Response Rule for "+target.shortLabel(), false)
+		m.showNotice("deleted the Response Rule for " + target.shortLabel())
 		return nil
 	})
 	return nil

@@ -114,7 +114,7 @@ func (f *ruleForm) updateBody(m *Model, msg tea.Msg) tea.Cmd {
 	f.body, cmd = f.body.Update(msg)
 	if f.isCut && f.body.Value() != f.shown {
 		f.setBody(f.source)
-		m.setNotice("this body is too long to edit here; use ctrl-e", true)
+		m.showError("this body is too long to edit here; use ctrl-e")
 	}
 	return cmd
 }
@@ -132,16 +132,16 @@ func (f *ruleForm) switchField() {
 func (f *ruleForm) save(m *Model) {
 	status, err := strconv.Atoi(strings.TrimSpace(f.status.Value()))
 	if err != nil {
-		m.setNotice(fmt.Sprintf("invalid status %q: enter a number", f.status.Value()), true)
+		m.showError(fmt.Sprintf("invalid status %q: enter a number", f.status.Value()))
 		return
 	}
 	err = m.store.SetResponseRule(f.target.slug, f.target.method, f.target.path, status, []byte(f.bodyText()))
 	if err != nil {
-		m.setNotice(err.Error(), true)
+		m.showError(err.Error())
 		return
 	}
 	m.closeOverlay()
-	m.setNotice(fmt.Sprintf("saved: the next %s returns %d", f.target.shortLabel(), status), false)
+	m.showNotice(fmt.Sprintf("saved: the next %s returns %d", f.target.shortLabel(), status))
 }
 
 func (f *ruleForm) openEditor(m *Model) tea.Cmd {
@@ -155,12 +155,12 @@ func (f *ruleForm) openEditor(m *Model) tea.Cmd {
 func (m *Model) finishEditor(done editorDoneMsg) {
 	done.form.isEditorOpen = false
 	if done.err != nil {
-		m.setNotice(done.err.Error(), true)
+		m.showError(done.err.Error())
 		return
 	}
 	done.form.setBody(done.text)
 	if done.form.isCut {
-		m.setNotice("this body is too long to show in full; ctrl-s still saves all of it", false)
+		m.showNotice("this body is too long to show in full; ctrl-s still saves all of it")
 	}
 }
 
@@ -206,8 +206,5 @@ func (f *ruleForm) header(width, maxLines int) []string {
 		lines = lines[:maxLines]
 		lines[maxLines-1] = shorten(lines[maxLines-1]+"…", width)
 	}
-	for i, line := range lines {
-		lines[i] = titleStyle.Render(line)
-	}
-	return lines
+	return renderEach(titleStyle, lines)
 }

@@ -28,6 +28,9 @@ func (p watchPage) entryHeight(index int) int {
 
 func (p watchPage) last() int { return len(p.entries) - 1 }
 
+// half is how far ctrl-d and ctrl-u scroll.
+func (p watchPage) half() int { return max(1, p.height/2) }
+
 // linesBefore counts the lines above an entry, and may stop at limit.
 func (p watchPage) linesBefore(index, limit int) int {
 	lines := 0

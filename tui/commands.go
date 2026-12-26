@@ -41,23 +41,30 @@ func (m *Model) runCommandLine(line string) tea.Cmd {
 	}
 
 	name, args := words[0], words[1:]
-	for _, c := range commands() {
-		if c.name != name {
-			continue
-		}
-		if len(args) < c.minArgs || len(args) > c.maxArgs {
-			m.setNotice("usage: "+c.usage(), true)
-			return nil
-		}
-		return c.run(m, args)
+	c, ok := findCommand(name)
+	if !ok {
+		m.showError(fmt.Sprintf("unknown command :%s", name))
+		return nil
 	}
-	m.setNotice(fmt.Sprintf("unknown command :%s", name), true)
-	return nil
+	if len(args) < c.minArgs || len(args) > c.maxArgs {
+		m.showError("usage: " + c.usage())
+		return nil
+	}
+	return c.run(m, args)
+}
+
+func findCommand(name string) (found command, ok bool) {
+	for _, c := range commands() {
+		if c.name == name {
+			return c, true
+		}
+	}
+	return command{}, false
 }
 
 func runStart(m *Model, args []string) tea.Cmd {
 	if port, running := m.server.Port(); running {
-		m.setNotice(fmt.Sprintf("already running on port %d; use :port <n> to move", port), true)
+		m.showError(fmt.Sprintf("already running on port %d; use :port <n> to move", port))
 		return nil
 	}
 	if len(args) == 0 {
@@ -70,7 +77,7 @@ func runStart(m *Model, args []string) tea.Cmd {
 func runPort(m *Model, args []string) tea.Cmd {
 	port, err := parsePort(args[0])
 	if err != nil {
-		m.setNotice(err.Error(), true)
+		m.showError(err.Error())
 		return nil
 	}
 	return m.listenOn(port, nil)
@@ -82,7 +89,7 @@ func runStop(m *Model, _ []string) tea.Cmd {
 
 func runNew(m *Model, args []string) tea.Cmd {
 	if err := m.createChannel(strings.Join(args, "")); err != nil {
-		m.setNotice(err.Error(), true)
+		m.showError(err.Error())
 	}
 	return nil
 }

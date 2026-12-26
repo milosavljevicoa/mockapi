@@ -32,7 +32,7 @@ func newInspector(t *testing.T) *inspector {
 // addWithoutSignal stores a Request without telling the model.
 func (i *inspector) addWithoutSignal(slug string, r store.Request) string {
 	i.arrived++
-	i.store.GetOrCreateChannel(slug)
+	i.store.EnsureChannel(slug)
 	r.ID = fmt.Sprintf("r%d", i.arrived)
 	r.ChannelSlug = slug
 	r.ReceivedAt = firstArrival.Add(time.Duration(i.arrived) * time.Second)
@@ -637,7 +637,7 @@ func TestEmptyPanesSayWhatToDo(t *testing.T) {
 	i.runCommand(fmt.Sprintf("start %d", port))
 	i.assertShows(fmt.Sprintf("curl localhost:%d/my-channel", port))
 
-	if _, err := i.store.CreateChannel("new-one"); err != nil {
+	if err := i.store.CreateChannel("new-one"); err != nil {
 		t.Fatal(err)
 	}
 	i.update(storeChangedMsg{})
@@ -655,7 +655,7 @@ func TestOpenRequest(t *testing.T) {
 	i.press("1", "/", "m", "enter", "2", "/", "a", "enter")
 	i.model.view = viewWatch
 
-	i.update(openRequestMsg{slug: "other-channel", id: "r2"})
+	i.model.openRequest("other-channel", "r2")
 	if i.model.view != viewInspect {
 		t.Error("the Inspect View is not open")
 	}
@@ -671,7 +671,7 @@ func TestOpenRequestKeepsFiltersThatShowIt(t *testing.T) {
 	i.receive("my-channel", "/a")
 	i.receive("my-channel", "/ab")
 	i.press("1", "/", "m", "enter", "2", "/", "a", "enter")
-	i.update(openRequestMsg{slug: "my-channel", id: "r1"})
+	i.model.openRequest("my-channel", "r1")
 	i.assertSelected("my-channel", "r1")
 	i.assertShows("1 Channels · /m")
 	i.assertShows("2 Requests · 1 new · /a")
@@ -684,7 +684,7 @@ func TestOpenRemovedRequestChangesNothing(t *testing.T) {
 	i.model.view = viewWatch
 	before := i.model.inspect
 
-	i.update(openRequestMsg{slug: "my-channel", id: "gone"})
+	i.model.openRequest("my-channel", "gone")
 	i.assertNotice("no longer exists", true)
 	if i.model.view != viewWatch || i.model.inspect != before {
 		t.Error("the view or its state changed")

@@ -101,10 +101,8 @@ func menuCommands(typed string) []command {
 	if !hasArguments {
 		return completions(typed)
 	}
-	for _, c := range commands() {
-		if c.name == name {
-			return []command{c}
-		}
+	if c, ok := findCommand(name); ok {
+		return []command{c}
 	}
 	return nil
 }

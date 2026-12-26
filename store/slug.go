@@ -1,35 +1,40 @@
 package store
 
 import (
-	"crypto/rand"
+	"errors"
 	"fmt"
-	"math/big"
+	"math/rand/v2"
 	"regexp"
 	"strings"
 )
 
-var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$`)
+const (
+	minSlugLength = 3
+	maxSlugLength = 50
+)
+
+var slugCharacters = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 // ValidateSlug enforces: lowercase alphanumeric + hyphens only, 3–50 chars,
 // no leading/trailing hyphen, no leading underscore.
 func ValidateSlug(slug string) error {
-	if len(slug) < 3 {
-		return fmt.Errorf("slug must be at least 3 characters long")
+	if len(slug) < minSlugLength {
+		return fmt.Errorf("slug must be at least %d characters long", minSlugLength)
 	}
-	if len(slug) > 50 {
-		return fmt.Errorf("slug must be at most 50 characters long")
+	if len(slug) > maxSlugLength {
+		return fmt.Errorf("slug must be at most %d characters long", maxSlugLength)
 	}
 	if strings.HasPrefix(slug, "_") {
-		return fmt.Errorf("slug cannot start with an underscore")
+		return errors.New("slug cannot start with an underscore")
 	}
 	if strings.HasPrefix(slug, "-") {
-		return fmt.Errorf("slug cannot start with a hyphen")
+		return errors.New("slug cannot start with a hyphen")
 	}
 	if strings.HasSuffix(slug, "-") {
-		return fmt.Errorf("slug cannot end with a hyphen")
+		return errors.New("slug cannot end with a hyphen")
 	}
-	if !slugRe.MatchString(slug) {
-		return fmt.Errorf("slug may only contain lowercase letters, digits, and hyphens")
+	if !slugCharacters.MatchString(slug) {
+		return errors.New("slug may only contain lowercase letters, digits, and hyphens")
 	}
 	return nil
 }
@@ -46,27 +51,22 @@ var nouns = []string{
 	"dust", "wave", "reed", "hawk", "bear", "pine", "vale", "mist",
 }
 
-// GenerateSlug generates a slug in the format {adjective}-{noun}-{4-digit-number}.
-// It retries if the generated slug already exists (as determined by the existing function).
-func GenerateSlug(existing func(string) bool) string {
+// GenerateSlug returns a random slug, such as calm-river-1234, for which exists
+// reports false.
+func GenerateSlug(exists func(slug string) bool) string {
 	for {
-		adj := adjectives[cryptoRandN(len(adjectives))]
-		noun := nouns[cryptoRandN(len(nouns))]
-		num := 1000 + cryptoRandN(9000)
-		slug := fmt.Sprintf("%s-%s-%d", adj, noun, num)
-		if !existing(slug) {
+		slug := fmt.Sprintf("%s-%s-%d", randomItem(adjectives), randomItem(nouns), randomFourDigitNumber())
+		if !exists(slug) {
 			return slug
 		}
 	}
 }
 
-// cryptoRandN returns a cryptographically random int in [0, n).
-func cryptoRandN(n int) int {
-	max := big.NewInt(int64(n))
-	val, err := rand.Int(rand.Reader, max)
-	if err != nil {
-		// Extremely unlikely; fall back to 0 rather than panicking.
-		return 0
-	}
-	return int(val.Int64())
+func randomItem(items []string) string {
+	return items[rand.IntN(len(items))]
+}
+
+func randomFourDigitNumber() int {
+	const smallest, largest = 1000, 9999
+	return smallest + rand.IntN(largest-smallest+1)
 }

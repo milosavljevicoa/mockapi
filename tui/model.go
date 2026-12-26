@@ -107,9 +107,6 @@ func (m *Model) handle(msg tea.Msg) tea.Cmd {
 	case editorDoneMsg:
 		m.finishEditor(msg)
 		return nil
-	case openRequestMsg:
-		m.openRequest(msg)
-		return nil
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.PasteMsg:
@@ -131,7 +128,7 @@ func (m *Model) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 
-	m.setNotice("", false)
+	m.notice = notice{}
 	if m.overlay != nil {
 		return m.overlay.update(m, key)
 	}
@@ -157,7 +154,8 @@ func (m *Model) handleNormalKey(key tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if m.view == viewWatch {
-		return m.handleWatchKey(name)
+		m.handleWatchKey(name)
+		return nil
 	}
 	return m.handleInspectKey(name)
 }
@@ -166,8 +164,12 @@ func (m Model) isTooSmall() bool {
 	return m.width < minWidth || m.height < minHeight
 }
 
-// setNotice shows text above the status bar until the next key press. Empty
-// text removes the current notice.
-func (m *Model) setNotice(text string, isError bool) {
-	m.notice = notice{text: sanitizeText(text), isError: isError}
+// showNotice shows text above the status bar until the next key press.
+func (m *Model) showNotice(text string) {
+	m.notice = notice{text: sanitizeText(text)}
+}
+
+// showError is showNotice for something that went wrong.
+func (m *Model) showError(text string) {
+	m.notice = notice{text: sanitizeText(text), isError: true}
 }

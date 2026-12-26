@@ -21,7 +21,6 @@ type Request struct {
 	Headers      http.Header
 	Body         []byte
 	ContentType  string
-	BodySize     int
 	ServedStatus int
 	ServedBody   []byte
 }

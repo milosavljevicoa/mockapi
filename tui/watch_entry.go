@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"net/http"
 	"runtime"
 	"slices"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"mockapi/server"
 	"mockapi/store"
 )
 
@@ -83,7 +83,7 @@ func newRejectedWatchEntry(r *store.RejectedRequest) *watchEntry {
 		path:        r.Path,
 		contentType: r.ContentType,
 		body:        r.Body,
-		status:      http.StatusBadRequest,
+		status:      server.RejectedStatus,
 		match:       filterMatch{isMatched: true},
 	}
 }

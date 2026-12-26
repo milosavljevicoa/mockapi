@@ -23,12 +23,11 @@ func (s paneSize) textWidth() int { return s.width - 2 }
 
 type inspectLayout struct {
 	isThreePane bool
-	height      int
 	paneSizes   [paneCount]paneSize
 }
 
 func newInspectLayout(width, height int) inspectLayout {
-	layout := inspectLayout{isThreePane: width >= minThreePaneWidth, height: height}
+	layout := inspectLayout{isThreePane: width >= minThreePaneWidth}
 	contentHeight := max(0, height-2)
 	if !layout.isThreePane {
 		for p := range layout.paneSizes {

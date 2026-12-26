@@ -132,7 +132,7 @@ func TestSwitchingViewsKeepsTheirState(t *testing.T) {
 	i.press("w")
 	i.assertSelected("my-channel", "r58")
 	i.assertFocus(paneRequests)
-	i.model.setNotice(strings.Repeat("long notice ", 50), true)
+	i.model.showError(strings.Repeat("long notice ", 50))
 	i.receiveMany(1)
 	i.press("w")
 	i.assertWatchSelected(selected)

@@ -172,7 +172,7 @@ func TestFormActsOnTheRequestItWasOpenedFor(t *testing.T) {
 
 func TestFormCursorFollowsTheFocusedField(t *testing.T) {
 	i := newInspectorWithForm(t)
-	i.model.setNotice("something", false)
+	i.model.showNotice("something")
 	i.assertCursorAfter("Status: 200")
 	i.press("tab")
 	i.assertCursorAfter("")

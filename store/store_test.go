@@ -11,7 +11,7 @@ const testCap = 100
 func newStoreWithChannel(t *testing.T, slug string) *Store {
 	t.Helper()
 	s := New(testCap)
-	if _, err := s.CreateChannel(slug); err != nil {
+	if err := s.CreateChannel(slug); err != nil {
 		t.Fatal(err)
 	}
 	drainChanges(s)
@@ -195,8 +195,8 @@ func TestEveryChangeSignals(t *testing.T) {
 		name   string
 		change func()
 	}{
-		{"GetOrCreateChannel", func() { s.GetOrCreateChannel("abc") }},
-		{"CreateChannel", func() { _, _ = s.CreateChannel("def") }},
+		{"EnsureChannel", func() { s.EnsureChannel("abc") }},
+		{"CreateChannel", func() { _ = s.CreateChannel("def") }},
 		{"AddRequest", func() { s.AddRequest(&Request{ChannelSlug: "abc"}) }},
 		{"AddRejected", func() { s.AddRejected(&RejectedRequest{}) }},
 		{"SetResponseRule", func() { _ = s.SetResponseRule("abc", "GET", "/abc", 200, []byte(`{}`)) }},

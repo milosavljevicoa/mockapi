@@ -38,7 +38,7 @@ func TestPasteGoesToTheInput(t *testing.T) {
 
 func TestCursorFollowsTheInput(t *testing.T) {
 	a := newApp(t)
-	a.model.setNotice("something", false)
+	a.model.showNotice("something")
 	cursor := a.model.View().Cursor
 	if cursor == nil {
 		t.Fatal("no cursor while typing")
@@ -58,7 +58,7 @@ func TestPromptStaysOpenUntilItIsClosed(t *testing.T) {
 	a := newAppInNormalMode(t)
 	a.model.askPrompt("Slug", "ab", func(m *Model, value string) tea.Cmd {
 		if value == "ab" {
-			m.setNotice("too short", true)
+			m.showError("too short")
 			return nil
 		}
 		m.closeOverlay()
@@ -113,7 +113,7 @@ func TestFilterReportsEveryEdit(t *testing.T) {
 
 func TestNoticeIsSanitizedAndClearedByAKeyPress(t *testing.T) {
 	a := newAppInNormalMode(t)
-	a.model.setNotice("bad \x1b[2J path", true)
+	a.model.showError("bad \x1b[2J path")
 	a.assertShows("bad ␛[2J path")
 	a.press("x")
 	a.assertNotice("", false)

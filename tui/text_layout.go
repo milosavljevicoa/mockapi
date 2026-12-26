@@ -9,11 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// sanitizeLine is sanitizeText for text that must stay on one line.
-func sanitizeLine(s string) string {
-	return strings.ReplaceAll(sanitizeText(s), "\n", "␊")
-}
-
 // wrapLines breaks sanitised text into lines of at most width columns.
 func wrapLines(text string, width int) []string {
 	return strings.Split(widestMethod.Hardwrap(simplifyEmoji(text), width, true), "\n")

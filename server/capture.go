@@ -2,13 +2,20 @@ package server
 
 import (
 	"crypto/rand"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"mockapi/store"
+)
+
+const (
+	// ResponseContentType is sent with every response to a captured request.
+	ResponseContentType = "application/json"
+
+	// RejectedStatus answers a call without a valid slug.
+	RejectedStatus = http.StatusBadRequest
 )
 
 // captureHandler records every inbound call in the store and answers it with
@@ -23,41 +30,49 @@ func captureHandler(st *store.Store) http.Handler {
 
 		slug, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		if err := store.ValidateSlug(slug); err != nil {
-			st.AddRejected(&store.RejectedRequest{
-				ID:          newUUID(),
-				ReceivedAt:  time.Now().UTC(),
-				Method:      r.Method,
-				Path:        r.URL.Path,
-				ContentType: r.Header.Get("Content-Type"),
-				Body:        body,
-			})
-			http.Error(w, "invalid channel slug: "+err.Error(), http.StatusBadRequest)
+			st.AddRejected(newRejectedRequest(r, body))
+			http.Error(w, "invalid channel slug: "+err.Error(), RejectedStatus)
 			return
 		}
 
-		st.GetOrCreateChannel(slug)
+		st.EnsureChannel(slug)
 		status, responseBody := st.GetResponseRule(slug, r.Method, r.URL.Path)
-		st.AddRequest(&store.Request{
-			ID:           newUUID(),
-			ChannelSlug:  slug,
-			ReceivedAt:   time.Now().UTC(),
-			Method:       r.Method,
-			Path:         r.URL.Path,
-			Query:        r.URL.Query(),
-			Headers:      r.Header.Clone(),
-			Body:         body,
-			ContentType:  r.Header.Get("Content-Type"),
-			BodySize:     len(body),
-			ServedStatus: status,
-			ServedBody:   ReceivableBody(r.Method, status, responseBody),
-		})
+		request := newRequest(r, slug, body)
+		request.ServedStatus = status
+		request.ServedBody = ReceivableBody(r.Method, status, responseBody)
+		st.AddRequest(request)
 
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", ResponseContentType)
 		w.WriteHeader(status)
 		// net/http drops the body where HTTP forbids one, and a sender that has
 		// disconnected cannot be told about a failed write.
 		_, _ = w.Write(responseBody)
 	})
+}
+
+func newRequest(r *http.Request, slug string, body []byte) *store.Request {
+	return &store.Request{
+		ID:          rand.Text(),
+		ChannelSlug: slug,
+		ReceivedAt:  time.Now().UTC(),
+		Method:      r.Method,
+		Path:        r.URL.Path,
+		Query:       r.URL.Query(),
+		Headers:     r.Header.Clone(),
+		Body:        body,
+		ContentType: r.Header.Get("Content-Type"),
+	}
+}
+
+func newRejectedRequest(r *http.Request, body []byte) *store.RejectedRequest {
+	return &store.RejectedRequest{
+		ID:          rand.Text(),
+		ReceivedAt:  time.Now().UTC(),
+		Method:      r.Method,
+		Path:        r.URL.Path,
+		ContentType: r.Header.Get("Content-Type"),
+		Body:        body,
+	}
 }
 
 // ReceivableBody returns the part of body that HTTP lets the sender receive in
@@ -67,15 +82,4 @@ func ReceivableBody(method string, status int, body []byte) []byte {
 		return nil
 	}
 	return body
-}
-
-func newUUID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic(fmt.Sprintf("crypto/rand.Read failed: %v", err))
-	}
-	b[6] = (b[6] & 0x0f) | 0x40 // version 4
-	b[8] = (b[8] & 0x3f) | 0x80 // RFC 4122 variant
-
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }

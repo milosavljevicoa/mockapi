@@ -8,9 +8,6 @@ import (
 	"mockapi/store"
 )
 
-// responseContentType is what the server sends with every Served Response.
-const responseContentType = "application/json"
-
 // responseLines shows what the sender got, and what the next one would get.
 func (m *Model) responseLines(request *store.Request, width int) []string {
 	lines := []string{titleStyle.Render("Served Response")}
@@ -28,5 +25,5 @@ func (m *Model) responseLines(request *store.Request, width int) []string {
 func (m *Model) renderResponse(status int, body []byte, width int) []string {
 	statusLine := fmt.Sprintf("%d %s", status, http.StatusText(status))
 	lines := renderEach(statusStyle(status), wrapLines(statusLine, width))
-	return append(lines, m.renderBody(responseContentType, body, width)...)
+	return append(lines, m.renderBody(server.ResponseContentType, body, width)...)
 }

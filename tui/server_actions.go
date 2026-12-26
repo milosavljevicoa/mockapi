@@ -18,11 +18,11 @@ type serverActionDoneMsg struct {
 // finish in any order.
 func (m *Model) runServerAction(progress, success string, prompt overlay, action func() error) tea.Cmd {
 	if m.serverActionActive {
-		m.setNotice("the server is still starting or stopping; try again in a moment", true)
+		m.showError("the server is still starting or stopping; try again in a moment")
 		return nil
 	}
 	m.serverActionActive = true
-	m.setNotice(progress, false)
+	m.showNotice(progress)
 	return func() tea.Msg {
 		return serverActionDoneMsg{success: success, err: action(), prompt: prompt}
 	}
@@ -36,11 +36,11 @@ func (m *Model) finishServerAction(done serverActionDoneMsg) tea.Cmd {
 		m.lastPort = port
 	}
 	if done.err != nil {
-		m.setNotice(done.err.Error(), true)
+		m.showError(done.err.Error())
 		return nil
 	}
 
-	m.setNotice(done.success, false)
+	m.showNotice(done.success)
 	if done.prompt == nil {
 		return nil
 	}
@@ -56,7 +56,7 @@ func (m *Model) askPort() {
 	m.askPrompt("Port", strconv.Itoa(m.lastPort), func(m *Model, value string) tea.Cmd {
 		port, err := parsePort(value)
 		if err != nil {
-			m.setNotice(err.Error(), true)
+			m.showError(err.Error())
 			return nil
 		}
 		return m.listenOn(port, m.overlay)

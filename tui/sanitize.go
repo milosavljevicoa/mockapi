@@ -44,6 +44,11 @@ func sanitizeText(s string) string {
 	return out.String()
 }
 
+// sanitizeLine is sanitizeText for text that must stay on one line.
+func sanitizeLine(s string) string {
+	return strings.ReplaceAll(sanitizeText(s), "\n", "␊")
+}
+
 // reordersOrBreaksLines reports characters that are not control characters but
 // can still make a terminal show text in a different place.
 func reordersOrBreaksLines(r rune) bool {

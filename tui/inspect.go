@@ -54,27 +54,22 @@ type inspectSelection struct {
 	detailOffset int
 }
 
-type openRequestMsg struct{ slug, id string }
-
 // openRequest shows one Request in the Inspect View.
-func (m *Model) openRequest(msg openRequestMsg) {
-	request, ok := m.store.GetRequest(msg.slug, msg.id)
+func (m *Model) openRequest(slug, id string) {
+	request, ok := m.store.GetRequest(slug, id)
 	if !ok {
-		m.setNotice("that Request no longer exists", true)
+		m.showError("that Request no longer exists")
 		return
 	}
 
 	m.view = viewInspect
 	m.inspect.focus = paneDetail
-	if !m.matchesChannelFilter(msg.slug) {
-		m.inspect.filters[paneChannels] = ""
-	}
 	if !m.matchesRequestFilter(request) {
 		m.inspect.filters[paneRequests] = ""
 	}
-	m.selectChannel(msg.slug)
+	m.revealChannel(slug)
 	requests := m.visibleRequests()
-	if index := indexOfRequest(requests, msg.id); index >= 0 {
+	if index := indexOfRequest(requests, id); index >= 0 {
 		m.selectRequest(requests, index)
 	}
 }
@@ -127,7 +122,7 @@ func (m *Model) handleInspectKey(key string) tea.Cmd {
 		return m.withFocusedRequest((*Model).askDeleteResponseRule)
 	case "dd":
 		if m.inspect.focus == paneDetail {
-			m.setNotice("move to Channels or Requests first", false)
+			m.showNotice("move to Channels or Requests first")
 			return nil
 		}
 		return m.withSelectedChannel((*Model).askClearRequests)
@@ -175,6 +170,14 @@ func (m *Model) moveInFocusedPane(rows int) {
 
 func clampIndex(index, length int) int {
 	return min(max(index, 0), length-1)
+}
+
+// revealChannel selects a Channel, and clears the filter if that hides it.
+func (m *Model) revealChannel(slug string) {
+	if !m.matchesChannelFilter(slug) {
+		m.inspect.filters[paneChannels] = ""
+	}
+	m.selectChannel(slug)
 }
 
 func (m *Model) selectChannel(slug string) {

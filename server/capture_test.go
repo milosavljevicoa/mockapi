@@ -46,7 +46,7 @@ func call(t *testing.T, method, url, body string) (status int, responseBody stri
 
 func setRule(t *testing.T, st *store.Store, method, path string, status int, body string) {
 	t.Helper()
-	st.GetOrCreateChannel("abc")
+	st.EnsureChannel("abc")
 	if err := st.SetResponseRule("abc", method, path, status, []byte(body)); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestCaptureStoresTheRequest(t *testing.T) {
 	if got.ChannelSlug != "abc" || got.Method != "POST" || got.Path != "/abc//x" || got.Query["q"][0] != "1" {
 		t.Errorf("unexpected request: %+v", got)
 	}
-	if string(got.Body) != "hello" || got.BodySize != 5 || got.ContentType != "text/plain" || got.Headers.Get("Content-Type") != "text/plain" {
+	if string(got.Body) != "hello" || got.ContentType != "text/plain" || got.Headers.Get("Content-Type") != "text/plain" {
 		t.Errorf("unexpected content: %+v", got)
 	}
 	if _, ok := st.GetChannel("abc"); !ok {

@@ -97,7 +97,7 @@ func renderTextInput(input textinput.Model, width int) (string, *tea.Cursor) {
 }
 
 // askPrompt asks for one line of text. The prompt stays open after enter so
-// that onSubmit can reject the value with setNotice; onSubmit must call
+// that onSubmit can reject the value with showError; onSubmit must call
 // closeOverlay when it accepts it. esc closes the prompt.
 func (m *Model) askPrompt(label, initial string, onSubmit func(m *Model, value string) tea.Cmd) {
 	m.overlay = &textOverlay{
