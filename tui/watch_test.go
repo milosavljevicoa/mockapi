@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"mockapi/server"
 	"mockapi/store"
@@ -68,9 +68,10 @@ func (i *inspector) assertFollowing(want bool) {
 	}
 }
 
-// stream returns the lines between the title and the status bar.
+// stream returns the lines between the title and the status bar, without the
+// bar that marks the selected entry.
 func (i *inspector) stream() string {
-	lines := strings.Split(i.screen(), "\n")
+	lines := strings.Split(strings.ReplaceAll(i.screen(), "▌", " "), "\n")
 	return strings.Join(lines[1:len(lines)-2], "\n")
 }
 
@@ -95,17 +96,18 @@ func TestWatchViewShowsAllChannelsInOrderOfArrival(t *testing.T) {
 	i.add("stripe-test", store.Request{Path: "/health", ServedStatus: 422})
 
 	row := func(n int, target string, status int) string {
-		return fmt.Sprintf("%s  %-45s  %d", arrivalTime(n), target, status)
+		return fmt.Sprintf("  %s  %-43s  %d", arrivalTime(n), target, status)
 	}
+	indent := strings.Repeat(" ", watchMarkerWidth+watchIndentWidth)
 	want := strings.Join([]string{
-		"Watch View",
+		"─ Watch View " + strings.Repeat("─", 47),
 		row(1, "POST /brave-fox-1234/users/123", 200),
-		"{",
-		`  "name": "Ana"`,
-		"}",
+		indent + "{",
+		indent + `  "name": "Ana"`,
+		indent + "}",
 		row(2, "GET  /API/users", 400),
-		"x",
-		row(3, "GET  /stripe-test/health", 422),
+		indent + "x",
+		strings.Replace(row(3, "GET  /stripe-test/health", 422), " ", "▌", 1),
 	}, "\n")
 
 	var got []string
@@ -155,7 +157,7 @@ func TestWatchCutsLongBodies(t *testing.T) {
 func TestWatchCountsWrappedLines(t *testing.T) {
 	i := newWatcher(t)
 	i.resize(60, 31)
-	i.add("my-channel", store.Request{Body: []byte(strings.Repeat("x", 60*25))})
+	i.add("my-channel", store.Request{Body: []byte(strings.Repeat("x", (60-watchMarkerWidth-watchIndentWidth)*25))})
 	i.assertShows("… 5 more lines")
 	i.resize(100, 31)
 	i.assertHides("more line")
@@ -166,15 +168,13 @@ func TestRejectedRequestsAreDimmed(t *testing.T) {
 	i.reject("/API/users", "rejected body")
 	i.receive("my-channel", "/ok")
 
-	dimmed := lipgloss.NewStyle().Faint(true)
-	content := i.model.View().Content
-	if want := dimmed.Render("rejected body"); !strings.Contains(content, want) {
-		t.Error("the body of a Rejected Request is not dimmed")
-	}
-	for _, e := range i.model.watchPage().entries {
-		header := e.layoutFor(i.model.watchPage().layout).header[0]
-		if isDimmed := strings.Contains(content, dimmed.Render(header)); isDimmed != e.isRejected() {
-			t.Errorf("%q dimmed = %t", header, isDimmed)
+	page := i.model.watchPage()
+	for _, e := range page.entries {
+		for _, line := range e.layoutFor(page.layout).lines {
+			text := strings.TrimLeft(ansi.Strip(line), " ")
+			if isDimmed := strings.Contains(line, mutedStyle.Render(text)); isDimmed != e.isRejected() {
+				t.Errorf("%q dimmed = %t", text, isDimmed)
+			}
 		}
 	}
 }
@@ -498,7 +498,7 @@ func TestWatchViewLaysOutOnlyEntriesNearTheScreen(t *testing.T) {
 	}
 	laidOut := 0
 	for _, e := range entries {
-		if e.layout.header != nil {
+		if e.layout.lines != nil {
 			laidOut++
 		}
 	}

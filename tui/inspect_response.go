@@ -27,5 +27,6 @@ func (m *Model) responseLines(request *store.Request, width int) []string {
 
 func (m *Model) renderResponse(status int, body []byte, width int) []string {
 	statusLine := fmt.Sprintf("%d %s", status, http.StatusText(status))
-	return wrapLines(statusLine+"\n"+m.renderBody(responseContentType, body), width)
+	lines := renderEach(statusStyle(status), wrapLines(statusLine, width))
+	return append(lines, m.renderBody(responseContentType, body, width)...)
 }

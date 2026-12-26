@@ -33,7 +33,7 @@ func TestFormatBody(t *testing.T) {
 		"brackets inside a string": {"", `{"a":"[[\"{,"}`, "{\n  \"a\": \"[[\\\"{,\"\n}"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := formatBody(tt.contentType, []byte(tt.body)); got != tt.want {
+			if got, _ := formatBody(tt.contentType, []byte(tt.body)); got != tt.want {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
 		})
@@ -43,7 +43,7 @@ func TestFormatBody(t *testing.T) {
 func TestDeeplyNestedJSONIsNotExpanded(t *testing.T) {
 	const depth = 9000
 	body := strings.Repeat("[", depth) + strings.Repeat("]", depth)
-	if got := formatBody("application/json", []byte(body)); got != body {
+	if got, _ := formatBody("application/json", []byte(body)); got != body {
 		t.Errorf("a %d byte body became %d bytes", len(body), len(got))
 	}
 }

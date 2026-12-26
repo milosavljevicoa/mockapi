@@ -22,24 +22,27 @@ const (
 type detailTab int
 
 const (
-	tabBody detailTab = iota
-	tabHeaders
+	tabHeaders detailTab = iota
 	tabQuery
+	tabBody
 	tabResponse
 	tabCount
 )
+
+var tabLabels = [tabCount]string{"Headers", "Query", "Body", "Response"}
 
 // toTheEnd moves past the end of any list, where movement stops.
 const toTheEnd = math.MaxInt32
 
 // inspectState is the state of the Inspect View.
 type inspectState struct {
-	focus     pane
-	filters   [paneCount]string // Detail has no filter
-	selection inspectSelection
-	tab       detailTab
-	isRaw     bool
-	bodyLines *bodyLinesCache
+	focus        pane
+	filters      [paneCount]string // Detail has no filter
+	selection    inspectSelection
+	tab          detailTab
+	isShowingAll bool // Detail shows the contents of every tab
+	isRaw        bool
+	bodyLines    *bodyLinesCache
 }
 
 // inspectSelection holds names instead of row numbers, because rows move when
@@ -84,10 +87,6 @@ func (m *Model) handleInspectKey(key string) tea.Cmd {
 		m.inspect.focus = paneRequests
 	case "3":
 		m.inspect.focus = paneDetail
-	case "h":
-		m.inspect.focus = max(m.inspect.focus-1, paneChannels)
-	case "l":
-		m.inspect.focus = min(m.inspect.focus+1, paneDetail)
 	case "enter":
 		m.inspect.focus = min(m.inspect.focus+1, paneDetail)
 	case "j":
@@ -103,9 +102,12 @@ func (m *Model) handleInspectKey(key string) tea.Cmd {
 	case "ctrl+u":
 		m.moveInFocusedPane(-m.halfPage())
 	case "[":
-		m.showTab(max(m.inspect.tab-1, tabBody))
+		m.showTab(max(m.inspect.tab-1, 0))
 	case "]":
-		m.showTab(min(m.inspect.tab+1, tabResponse))
+		m.showTab(min(m.inspect.tab+1, tabCount-1))
+	case "a":
+		m.inspect.isShowingAll = !m.inspect.isShowingAll
+		m.inspect.selection.detailOffset = 0
 	case "r":
 		m.inspect.isRaw = !m.inspect.isRaw
 		m.inspect.selection.detailOffset = 0
@@ -134,10 +136,11 @@ func (m *Model) handleInspectKey(key string) tea.Cmd {
 }
 
 func (m *Model) showTab(tab detailTab) {
-	if tab == m.inspect.tab {
+	if tab == m.inspect.tab && !m.inspect.isShowingAll {
 		return
 	}
 	m.inspect.tab = tab
+	m.inspect.isShowingAll = false
 	m.inspect.selection.detailOffset = 0
 }
 

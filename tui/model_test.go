@@ -126,6 +126,8 @@ func keyPress(key string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyEscape}
 	case "tab":
 		return tea.KeyPressMsg{Code: tea.KeyTab}
+	case "shift+tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 	}
 	if letter, ok := strings.CutPrefix(key, "ctrl+"); ok {
 		return tea.KeyPressMsg{Code: rune(letter[0]), Mod: tea.ModCtrl}
@@ -143,7 +145,7 @@ func (a *app) assertShows(want string) {
 func (a *app) assertMode(want string) {
 	a.t.Helper()
 	lines := strings.Split(a.screen(), "\n")
-	if status := lines[len(lines)-1]; !strings.HasPrefix(status, want+" ") {
+	if status := lines[len(lines)-1]; !strings.HasPrefix(status, " "+want+" ") {
 		a.t.Errorf("status bar = %q, want mode %s", status, want)
 	}
 }
@@ -295,7 +297,10 @@ func TestStatusBarAtEveryWidth(t *testing.T) {
 	for range 12 {
 		a.store.AddRequest(&store.Request{ChannelSlug: "abc"})
 	}
-	a.assertShows(fmt.Sprintf("NORMAL   ● :%d   12/100 requests   ? help", port))
+	a.assertShows(fmt.Sprintf(" NORMAL    ● :%d   12/100 requests ", port))
+	if !strings.HasSuffix(a.screen(), " ? help ") {
+		t.Error("the help key is not at the right edge")
+	}
 
 	a.press(":")
 	for width := minWidth; width <= 80; width++ {

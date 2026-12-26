@@ -10,12 +10,6 @@ import (
 
 const maxNoticeLines = 3
 
-var (
-	titleStyle     = lipgloss.NewStyle().Bold(true)
-	errorStyle     = lipgloss.NewStyle().Foreground(lipgloss.Red)
-	statusBarStyle = lipgloss.NewStyle().Reverse(true)
-)
-
 func (m Model) View() tea.View {
 	if m.isTooSmall() {
 		return fullScreen(lipgloss.NewStyle().MaxWidth(m.width).Render("terminal too small"))
@@ -27,6 +21,9 @@ func (m Model) View() tea.View {
 		Width(m.width).MaxWidth(m.width).
 		Height(bodyHeight).MaxHeight(bodyHeight).
 		Render(content)
+	if o, ok := m.overlay.(popupOverlay); ok {
+		body = m.coverBottomLeft(body, o.popup(m.width, bodyHeight))
+	}
 
 	footer, footerCursor := m.footer()
 	if footerCursor != nil {
@@ -36,6 +33,32 @@ func (m Model) View() tea.View {
 	view := fullScreen(body + "\n" + footer + "\n" + m.statusBar())
 	view.Cursor = cursor
 	return view
+}
+
+// coverBottomLeft draws popup over the last lines of background.
+func (m Model) coverBottomLeft(background, popup string) string {
+	if popup == "" {
+		return background
+	}
+
+	lines, popupLines := strings.Split(background, "\n"), strings.Split(popup, "\n")
+	covered := lines[len(lines)-len(popupLines):]
+	for i, popupLine := range popupLines {
+		covered[i] = popupLine + m.cutLeft(covered[i], m.widthMethod.StringWidth(popupLine))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// cutLeft removes the first columns of line. Half of a wide character that is
+// cut in two becomes a space, so that the rest stays in place.
+func (m Model) cutLeft(line string, columns int) string {
+	remainingWidth := max(0, m.widthMethod.StringWidth(line)-columns)
+	rest := m.widthMethod.TruncateLeft(line, columns, "")
+	for m.widthMethod.StringWidth(rest) > remainingWidth {
+		columns++
+		rest = m.widthMethod.TruncateLeft(line, columns, "")
+	}
+	return strings.Repeat(" ", remainingWidth-m.widthMethod.StringWidth(rest)) + rest
 }
 
 func fullScreen(content string) tea.View {
@@ -97,22 +120,22 @@ func (m Model) renderNotice() string {
 }
 
 func (m Model) statusBar() string {
-	mode := "NORMAL"
+	mode := normalModeStyle.Render(" NORMAL ")
 	if m.overlay != nil {
-		mode = m.overlay.modeName()
+		mode = inputModeStyle.Render(" " + m.overlay.modeName() + " ")
 	}
-	serverState := "○ stopped"
+	serverState := mutedStyle.Render("○ stopped")
 	if port, running := m.server.Port(); running {
-		serverState = fmt.Sprintf("● :%d", port)
+		serverState = successStyle.Render("●") + fmt.Sprintf(" :%d", port)
 	}
 	count := fmt.Sprintf("%d/%d", len(m.store.ListRequests()), m.store.Cap())
 
-	text := widestFitting(m.width,
-		strings.Join([]string{mode, serverState, count + " requests", "? help"}, "   "),
-		strings.Join([]string{mode, serverState, count + " requests", "? help"}, " "),
-		strings.Join([]string{mode, serverState, count, "? help"}, " "),
+	state := widestFitting(m.width-lipgloss.Width(renderKeyHints(nil, 0)),
+		strings.Join([]string{mode, serverState, mutedStyle.Render(count + " requests")}, "   "),
+		strings.Join([]string{mode, serverState, mutedStyle.Render(count)}, " "),
 	)
-	return statusBarStyle.Width(m.width).MaxHeight(1).Render(text)
+	hints := renderKeyHints(m.keyHints(), m.width-lipgloss.Width(state))
+	return lipgloss.NewStyle().Width(m.width-lipgloss.Width(hints)).MaxHeight(1).Render(state) + hints
 }
 
 // widestFitting returns the first of candidates, ordered from widest to

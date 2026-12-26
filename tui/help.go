@@ -30,11 +30,11 @@ func helpSections() []helpSection {
 		}},
 		{title: "Inspect View", entries: []helpEntry{
 			{"1 / 2 / 3", "Focus Channels, Requests or Detail"},
-			{"h / l", "Previous / next pane"},
 			{"j / k", "Move down / up in a list, or scroll Detail"},
 			{"gg / G", "Top / bottom"},
 			{"ctrl-d / ctrl-u", "Half a page down / up"},
 			{"[ / ]", "Previous / next Detail tab"},
+			{"a", "Switch between all Detail tabs at once and one tab"},
 			{"enter", "Open the selected Channel or Request"},
 			{"r", "Switch between pretty and raw body"},
 			{"/", "Filter the focused list"},
@@ -65,6 +65,8 @@ func helpSections() []helpSection {
 		{title: "While typing", entries: []helpEntry{
 			{"enter", "Accept"},
 			{"esc", "Cancel"},
+			{"tab / shift-tab", "Next / previous completion of a command"},
+			{"ctrl-n / ctrl-p", "Next / previous completion of a command"},
 		}},
 		{title: "Help", entries: []helpEntry{
 			{"j / k", "Scroll down / up"},
@@ -91,7 +93,7 @@ func renderHelp(sections []helpSection, width int) string {
 			keysWidth = max(keysWidth, lipgloss.Width(entry.keys)+gap)
 		}
 	}
-	keysStyle := lipgloss.NewStyle().Width(keysWidth)
+	keysStyle := accentStyle.Width(keysWidth)
 	actionStyle := lipgloss.NewStyle().Width(width - keysWidth)
 
 	var blocks []string
@@ -105,6 +107,10 @@ func renderHelp(sections []helpSection, width int) string {
 	}
 	return strings.Join(blocks, "\n\n")
 }
+
+// There is no padding below, because the footer is empty while help is open. The
+// right side has less, so that every line fits in 80 columns.
+var helpPageStyle = lipgloss.NewStyle().Padding(1, 1, 0, 2)
 
 type helpOverlay struct {
 	offset int
@@ -150,7 +156,8 @@ func (o *helpOverlay) view(width, height int) (string, *tea.Cursor) {
 
 func (o *helpOverlay) page(width, height int) viewport.Model {
 	page := viewport.New(viewport.WithWidth(width), viewport.WithHeight(height))
-	page.SetContent(renderHelp(helpSections(), width))
+	page.Style = helpPageStyle
+	page.SetContent(renderHelp(helpSections(), width-helpPageStyle.GetHorizontalFrameSize()))
 	page.SetYOffset(o.offset)
 	return page
 }

@@ -154,7 +154,7 @@ func (p watchPage) render(selected watchPosition) []string {
 
 	var lines []string
 	for ; index < len(p.entries) && row < p.height; index++ {
-		entry := p.entries[index].styledLines(p.layout, index == selectedIndex)
+		entry := p.entries[index].markedLines(p.layout, index == selectedIndex)
 		firstLine := max(0, -row)
 		lastLine := min(len(entry), p.height-row)
 		if firstLine < lastLine {

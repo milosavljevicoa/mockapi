@@ -64,12 +64,12 @@ func TestHelpScrollsWhenItDoesNotFit(t *testing.T) {
 		t.Error("k did not scroll back")
 	}
 
-	for range 20 {
+	for range 40 {
 		a.press("ctrl+d")
 	}
 	a.assertShows("esc or ?")
 	a.press("ctrl+u")
-	for range 20 {
+	for range 40 {
 		a.press("ctrl+u")
 	}
 	if a.screen() != top {

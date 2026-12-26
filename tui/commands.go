@@ -34,17 +34,6 @@ func commands() []command {
 	}
 }
 
-func (m *Model) openCommandLine() {
-	m.overlay = &textOverlay{
-		mode:  "COMMAND",
-		input: newTextInput(":", ""),
-		onSubmit: func(m *Model, line string) tea.Cmd {
-			m.closeOverlay()
-			return m.runCommandLine(line)
-		},
-	}
-}
-
 func (m *Model) runCommandLine(line string) tea.Cmd {
 	words := strings.Fields(line)
 	if len(words) == 0 {

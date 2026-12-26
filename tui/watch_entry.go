@@ -19,7 +19,14 @@ const (
 
 	// maxWatchHeaderWidth keeps the status near the path on a wide screen.
 	maxWatchHeaderWidth = 100
+
+	watchMarkerWidth = 2
+	watchTimeFormat  = "15:04:05"
+	watchTimeGap     = "  "
+	watchIndentWidth = len(watchTimeFormat + watchTimeGap)
 )
+
+var watchIndent = strings.Repeat(" ", watchIndentWidth)
 
 // watchEntry is a Request or a Rejected Request in the Watch View. It caches
 // what is expensive to derive from a large body, which never changes.
@@ -38,9 +45,8 @@ type watchEntry struct {
 }
 
 type watchLayout struct {
-	key    watchLayoutKey
-	header []string
-	body   []string
+	key   watchLayoutKey
+	lines []string
 }
 
 type watchLayoutKey struct {
@@ -48,7 +54,7 @@ type watchLayoutKey struct {
 	widthMethod ansi.Method
 }
 
-func (l watchLayout) height() int { return len(l.header) + len(l.body) }
+func (l watchLayout) height() int { return len(l.lines) }
 
 type filterMatch struct {
 	filter    string
@@ -85,48 +91,81 @@ func newRejectedWatchEntry(r *store.RejectedRequest) *watchEntry {
 func (e *watchEntry) isRejected() bool { return e.slug == "" }
 
 func (e *watchEntry) layoutFor(key watchLayoutKey) watchLayout {
-	if e.layout.header == nil || e.layout.key != key {
-		e.layout = watchLayout{key: key, header: e.headerLines(key), body: e.bodyLines(key.width)}
+	if e.layout.lines == nil || e.layout.key != key {
+		e.layout = watchLayout{key: key, lines: append(e.headerLines(key), e.bodyLines(key)...)}
 	}
 	return e.layout
 }
 
-func (e *watchEntry) headerLines(key watchLayoutKey) []string {
-	const gap = "  "
-	receivedAt := e.receivedAt.Local().Format("15:04:05") + gap
-	status := gap + fmt.Sprintf("%3d", e.status)
-	targetWidth := min(key.width, maxWatchHeaderWidth) - len(receivedAt) - len(status)
-
-	lines := wrapLines(sanitizeLine(fmt.Sprintf("%-4s %s", e.method, e.path)), targetWidth)
-	padding := strings.Repeat(" ", max(0, targetWidth-key.widthMethod.StringWidth(lines[0])))
-	lines[0] = receivedAt + lines[0] + padding + status
-	for i := range lines[1:] {
-		lines[i+1] = strings.Repeat(" ", len(receivedAt)) + lines[i+1]
+// markedLines returns the entry's lines, with a bar beside them if it is selected.
+func (e *watchEntry) markedLines(key watchLayoutKey, isSelected bool) []string {
+	marker := strings.Repeat(" ", watchMarkerWidth)
+	if isSelected {
+		marker = accentStyle.Render("▌") + " "
+	}
+	lines := slices.Clone(e.layoutFor(key).lines)
+	for i := range lines {
+		lines[i] = marker + lines[i]
 	}
 	return lines
 }
 
-func (e *watchEntry) bodyLines(width int) []string {
+func (e *watchEntry) headerLines(key watchLayoutKey) []string {
+	const gap = "  "
+	receivedAt := e.receivedAt.Local().Format(watchTimeFormat)
+	status := fmt.Sprintf("%3d", e.status)
+	targetWidth := min(key.width, maxWatchHeaderWidth) - watchIndentWidth - len(gap+status)
+
+	lines := wrapLines(sanitizeLine(fmt.Sprintf("%-4s %s", e.method, e.path)), targetWidth)
+	padding := strings.Repeat(" ", max(0, targetWidth-key.widthMethod.StringWidth(lines[0]))) + gap
+	if e.isRejected() {
+		lines[0] = receivedAt + watchTimeGap + lines[0] + padding + status
+		for i := range lines[1:] {
+			lines[i+1] = watchIndent + lines[i+1]
+		}
+		return renderEach(mutedStyle, lines)
+	}
+
+	lines[0] = mutedStyle.Render(receivedAt) + watchTimeGap +
+		renderWithMethod(lines[0], e.method, titleStyle) + padding +
+		statusStyle(e.status).Render(status)
+	for i := range lines[1:] {
+		lines[i+1] = watchIndent + titleStyle.Render(lines[i+1])
+	}
+	return lines
+}
+
+// bodyLines places the body below the method, so that the times stand alone.
+func (e *watchEntry) bodyLines(key watchLayoutKey) []string {
 	if len(e.body) == 0 {
 		return nil
 	}
-	text := strings.TrimSuffix(formatBody(e.contentType, e.body), "\n")
-	lines := wrapLines(text, width)
-	hidden := len(lines) - maxWatchBodyLines
-	if hidden <= 0 {
-		return lines
+	text, isJSON := formatBody(e.contentType, e.body)
+	lines := wrapLines(strings.TrimSuffix(text, "\n"), key.width-watchIndentWidth)
+	hidden := max(0, len(lines)-maxWatchBodyLines)
+	lines = lines[:len(lines)-hidden]
+
+	switch {
+	case e.isRejected():
+		lines = renderEach(mutedStyle, lines)
+	case isJSON:
+		lines = highlightJSON(lines)
 	}
 
-	shown := make([]string, maxWatchBodyLines, maxWatchBodyLines+1)
-	for i := range shown {
-		// A plain slice of the text would keep all of it in memory.
-		shown[i] = strings.Clone(lines[i])
+	shown := make([]string, len(lines), len(lines)+1)
+	for i, line := range lines {
+		// Joining copies the line. A slice of the text would keep all of it in
+		// memory.
+		shown[i] = watchIndent + line
+	}
+	if hidden == 0 {
+		return shown
 	}
 	unit := "lines"
 	if hidden == 1 {
 		unit = "line"
 	}
-	return append(shown, fmt.Sprintf("… %d more %s", hidden, unit))
+	return append(shown, watchIndent+mutedStyle.Render(fmt.Sprintf("… %d more %s", hidden, unit)))
 }
 
 func (e *watchEntry) matches(filter string) bool {
@@ -144,10 +183,13 @@ func (e *watchEntry) matches(filter string) bool {
 // contains looks for text in the body both as it was sent and as it is shown.
 // The Slug is part of the path.
 func (e *watchEntry) contains(text string) bool {
-	return containsIgnoringCase(e.method, text) ||
+	if containsIgnoringCase(e.method, text) ||
 		containsIgnoringCase(e.path, text) ||
-		containsIgnoringCase(string(e.body), text) ||
-		containsIgnoringCase(formatBody(e.contentType, e.body), text)
+		containsIgnoringCase(string(e.body), text) {
+		return true
+	}
+	shownBody, _ := formatBody(e.contentType, e.body)
+	return containsIgnoringCase(shownBody, text)
 }
 
 // filterWatchEntries works in parallel, because the first search through many

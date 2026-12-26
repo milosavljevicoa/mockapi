@@ -24,17 +24,17 @@ const (
 // JSON, form data as key-value pairs, and anything else as text. JSON objects
 // and arrays are recognised whatever the content type says, because tools such
 // as curl label them as form data by default.
-func formatBody(contentType string, body []byte) string {
+func formatBody(contentType string, body []byte) (text string, isJSON bool) {
 	if isJSONObjectOrArray(body) && indentedSize(body) <= maxIndentedJSON {
 		var indented bytes.Buffer
 		if err := json.Indent(&indented, bytes.TrimSpace(body), "", jsonIndent); err == nil {
-			return sanitizeText(indented.String())
+			return sanitizeText(indented.String()), true
 		}
 	}
 	if fields, ok := parseForm(contentType, body); ok {
-		return renderFormFields(fields)
+		return renderFormFields(fields), false
 	}
-	return sanitizeText(string(body))
+	return sanitizeText(string(body)), false
 }
 
 func isJSONObjectOrArray(body []byte) bool {

@@ -94,16 +94,21 @@ func isASCII(s string) bool {
 	return true
 }
 
-// renderValues lists names in alphabetical order, one line for each value.
-func renderValues(values map[string][]string, separator, whenEmpty string) string {
+// valueLines lists names in alphabetical order, with a new line for each value.
+func valueLines(values map[string][]string, separator, whenEmpty string, width int) []string {
 	var lines []string
 	for _, name := range slices.Sorted(maps.Keys(values)) {
+		label := simplifyEmoji(sanitizeLine(name))
 		for _, value := range values[name] {
-			lines = append(lines, sanitizeLine(name+separator+value))
+			wrapped := wrapLines(sanitizeLine(name+separator+value), width)
+			if rest, ok := strings.CutPrefix(wrapped[0], label); ok {
+				wrapped[0] = accentStyle.Render(label) + rest
+			}
+			lines = append(lines, wrapped...)
 		}
 	}
 	if len(lines) == 0 {
-		return whenEmpty
+		return []string{mutedStyle.Render(whenEmpty)}
 	}
-	return strings.Join(lines, "\n")
+	return lines
 }

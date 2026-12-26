@@ -101,18 +101,18 @@ func TestThreePaneLayout(t *testing.T) {
 
 	received := firstArrival.Add(4 * time.Second).Local().Format("2006-01-02 15:04:05")
 	const layout = `
-┌ 1 Channels ─────────────────────┬ 3 Request ─────────────────────────────────────────────────────┐
+╭ 1 Channels ─────────────────────┬ 3 Request ─────────────────────────────────────────────────────╮
 │ > brave-fox-1234                │ POST /brave-fox-1234/users/123                                 │
 │   stripe-test                   │ %s                                            │
 │                                 │                                                                │
-├ 2 Requests ─────────────────────┤ [Body]  Headers  Query  Response                               │
-│ > POST /users/123               │ {                                                              │
-│   GET  /health                  │   "name": "Ana"                                                │
-│   GET  /users                   │ }                                                              │
+├ 2 Requests ─────────────────────┤ ── Headers ──                                                  │
+│ > POST /users/123               │ (no headers)                                                   │
+│   GET  /health                  │                                                                │
+│   GET  /users                   │ ── Query ──                                                    │
+│                                 │ (no query parameters)                                          │
 │                                 │                                                                │
-│                                 │                                                                │
-│                                 │                                                                │
-└─────────────────────────────────┴────────────────────────────────────────────────────────────────┘
+│                                 │ ── Body ──                                                     │
+╰─────────────────────────────────┴────────────────────────────────────────────────────────────────╯
 `
 	want := fmt.Sprintf(strings.TrimPrefix(layout, "\n"), received)
 	if got := i.screen(); !strings.HasPrefix(got, want) {
@@ -144,14 +144,14 @@ func TestNarrowScreenShowsOnlyTheFocusedPane(t *testing.T) {
 		i.press(key)
 		for p, title := range titles {
 			if p == focused {
-				i.assertShows("┌ " + title)
+				i.assertShows("╭ " + title)
 			} else {
 				i.assertHides(title)
 			}
 		}
 	}
-	i.press("h")
-	i.assertShows("┌ 2 Requests")
+	i.press("2")
+	i.assertShows("╭ 2 Requests")
 	i.resize(100, 24)
 	for _, title := range titles {
 		i.assertShows(title)
@@ -164,8 +164,7 @@ func TestPaneKeys(t *testing.T) {
 		key  string
 		want pane
 	}{
-		{"h", paneChannels}, {"l", paneRequests}, {"l", paneDetail}, {"l", paneDetail},
-		{"h", paneRequests}, {"1", paneChannels}, {"3", paneDetail}, {"2", paneRequests},
+		{"3", paneDetail}, {"2", paneRequests}, {"h", paneRequests}, {"l", paneRequests},
 		{"1", paneChannels}, {"enter", paneRequests}, {"enter", paneDetail}, {"enter", paneDetail},
 	} {
 		i.press(step.key)
@@ -224,6 +223,7 @@ func TestMovingInChannels(t *testing.T) {
 func TestScrollingDetail(t *testing.T) {
 	i := newInspector(t)
 	i.add("my-channel", store.Request{Path: "/x", Body: manyLines(100)})
+	i.press("a")
 	halfPage := i.halfPageOf(paneDetail)
 	i.press("3")
 	top := i.screen()
@@ -274,12 +274,14 @@ func TestDetailTabs(t *testing.T) {
 		key  string
 		want []string
 	}{
-		{"[", []string{"[Body]  Headers  Query  Response", "the body"}},
-		{"]", []string{"Body  [Headers]  Query  Response", "Accept: */*", "X-Two: 1", "X-Two: 2"}},
-		{"]", []string{"Body  Headers  [Query]  Response", "a = b␊c", "z = last"}},
-		{"]", []string{"Body  Headers  Query  [Response]", "Served Response"}},
+		{"a", []string{"Headers  Query  [Body]  Response", "the body"}},
+		{"[", []string{"Headers  [Query]  Body  Response", "a = b␊c", "z = last"}},
+		{"[", []string{"[Headers]  Query  Body  Response", "Accept: */*", "X-Two: 1", "X-Two: 2"}},
+		{"[", []string{"[Headers]"}},
+		{"]", []string{"[Query]"}},
+		{"]", []string{"[Body]"}},
+		{"]", []string{"Headers  Query  Body  [Response]", "Served Response"}},
 		{"]", []string{"[Response]"}},
-		{"[", []string{"[Query]"}},
 	} {
 		i.press(step.key)
 		for _, want := range step.want {
@@ -288,12 +290,63 @@ func TestDetailTabs(t *testing.T) {
 	}
 }
 
+func TestShowingAllDetailTabs(t *testing.T) {
+	i := newInspector(t)
+	i.resize(120, 40)
+	i.add("my-channel", store.Request{
+		Path:         "/x",
+		Body:         []byte("the body"),
+		Headers:      http.Header{"X-One": {"1"}},
+		Query:        map[string][]string{"q": {"two"}},
+		ServedStatus: 201,
+	})
+
+	screen := i.screen()
+	for _, want := range []string{"── Headers ──", "X-One: 1", "── Query ──", "q = two", "── Body ──", "the body", "── Response ──", "201 Created"} {
+		_, after, found := strings.Cut(screen, want)
+		if !found {
+			t.Fatalf("%q is missing or out of order in:\n%s", want, i.screen())
+		}
+		screen = after
+	}
+
+	i.press("a")
+	i.assertShows("Headers  Query  [Body]  Response")
+	i.assertShows("the body")
+	i.assertHides("X-One: 1")
+
+	i.press("a", "[")
+	i.assertShows("[Query]")
+	i.assertHides("the body")
+}
+
+func TestScrollingAllDetailTabs(t *testing.T) {
+	i := newInspector(t)
+	i.add("my-channel", store.Request{Body: manyLines(100)})
+	i.press("3")
+	i.assertHides("Next matching call")
+	i.press("G")
+	i.assertShows("Next matching call")
+	i.press("a")
+	i.assertShows("[Body]")
+}
+
+func TestTabKeysLeaveShowingAllAtTheFirstAndLastTab(t *testing.T) {
+	i := newInspector(t)
+	i.receive("my-channel", "/x")
+	i.press("[", "[", "a", "[")
+	i.assertShows("[Headers]")
+	i.press("]", "]", "]", "a", "]")
+	i.assertShows("[Response]")
+}
+
 func TestEmptyDetailTabs(t *testing.T) {
 	i := newInspector(t)
 	i.receive("my-channel", "")
-	for _, want := range []string{"(empty body)", "(no headers)", "(no query parameters)"} {
+	i.press("a")
+	for _, want := range []string{"(empty body)", "(no query parameters)", "(no headers)"} {
 		i.assertShows(want)
-		i.press("]")
+		i.press("[")
 	}
 }
 
@@ -310,7 +363,7 @@ func TestRawBody(t *testing.T) {
 func TestResponseTab(t *testing.T) {
 	i := newInspector(t)
 	i.add("my-channel", store.Request{Path: "/x", ServedStatus: 201, ServedBody: []byte(`"old"`)})
-	i.press("]", "]", "]")
+	i.press("]")
 	i.assertShows("201 Created")
 	i.assertShows(`"old"`)
 	i.assertShows("Next matching call: Default Response")
@@ -695,7 +748,7 @@ func (i *inspector) assertBorders(method ansi.Method, focus string) {
 	}
 	for n, row := range rows[:i.model.bodyHeight()] {
 		row = strings.TrimRight(row, " ")
-		if got := method.StringWidth(row); got != width || !strings.ContainsAny(row[len(row)-len("│"):], "┐│┘") {
+		if got := method.StringWidth(row); got != width || !strings.ContainsAny(row[len(row)-len("│"):], "╮│╯") {
 			i.t.Errorf("width %d, focus %s, row %d ends at column %d: %q", width, focus, n, got, row)
 		}
 		if width < minThreePaneWidth {

@@ -126,7 +126,7 @@ func (m *Model) watchPageOf(width, bodyHeight int) watchPage {
 	const titleHeight = 1
 	return watchPage{
 		entries: filterWatchEntries(m.watch.entries.list(m.store), m.watch.filter),
-		layout:  watchLayoutKey{width: width, widthMethod: m.widthMethod},
+		layout:  watchLayoutKey{width: width - watchMarkerWidth, widthMethod: m.widthMethod},
 		height:  max(1, bodyHeight-titleHeight),
 	}
 }
@@ -141,11 +141,22 @@ func (m *Model) watchPosition(page watchPage) watchPosition {
 
 func (m *Model) watchBody(width, height int) string {
 	page := m.watchPageOf(width, height)
-	lines := []string{titleStyle.Render(shorten(m.watchTitle(page.entries), width))}
+	lines := []string{m.watchTitleRule(page.entries, width)}
 	if len(page.entries) == 0 {
-		return strings.Join(append(lines, wrapWords(m.emptyWatchHint(), width)...), "\n")
+		return strings.Join(append(lines, m.emptyWatchHint().lines(width)...), "\n")
 	}
 	return strings.Join(append(lines, page.render(m.watchPosition(page))...), "\n")
+}
+
+func (m *Model) watchTitleRule(visible []*watchEntry, width int) string {
+	const start = "─ "
+	style := focusedTitleStyle
+	if m.watch.isPaused {
+		style = titleStyle.Foreground(warningColor)
+	}
+	title := shorten(m.watchTitle(visible), width-lipgloss.Width(start))
+	end := " " + strings.Repeat("─", max(0, width-m.widthMethod.StringWidth(start+title+" ")))
+	return mutedStyle.Render(start) + style.Render(title) + mutedStyle.Render(end)
 }
 
 func (m *Model) watchTitle(visible []*watchEntry) string {
@@ -172,27 +183,12 @@ func (m *Model) newWatchEntryCount(visible []*watchEntry) int {
 	return count
 }
 
-func (m *Model) emptyWatchHint() string {
+func (m *Model) emptyWatchHint() hint {
 	if len(m.watch.entries.list(m.store)) > 0 {
-		return "No Request matches the filter. Press esc to clear it."
+		return hint{text: "No Request matches the filter. Press esc to clear it."}
 	}
 	if _, running := m.server.Port(); !running {
-		return "The server is stopped. " + m.howToSend("my-channel")
+		return m.howToSend("The server is stopped.", "my-channel")
 	}
-	return "No Requests yet. " + m.howToSend("my-channel")
-}
-
-func (e *watchEntry) styledLines(key watchLayoutKey, isSelected bool) []string {
-	bodyStyle := lipgloss.NewStyle().Faint(e.isRejected())
-	headerStyle := bodyStyle.Reverse(isSelected)
-
-	layout := e.layoutFor(key)
-	lines := make([]string, 0, layout.height())
-	for _, line := range layout.header {
-		lines = append(lines, headerStyle.Render(line))
-	}
-	for _, line := range layout.body {
-		lines = append(lines, bodyStyle.Render(line))
-	}
-	return lines
+	return m.howToSend("No Requests yet.", "my-channel")
 }

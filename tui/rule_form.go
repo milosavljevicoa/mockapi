@@ -169,13 +169,13 @@ func (f *ruleForm) footer(width int) (string, *tea.Cursor) {
 		"tab switch field   ctrl-s save   ctrl-e open $EDITOR   esc cancel",
 		"ctrl-s save  ctrl-e $EDITOR  esc cancel",
 	)
-	return hint, nil
+	return mutedStyle.Render(hint), nil
 }
 
 func (f *ruleForm) view(width, height int) (string, *tea.Cursor) {
 	const fieldRows = 2 // the status and the label of the body
 
-	header := f.header(width, max(1, height/3))
+	header := append(f.header(width, max(1, height/3)), "")
 	statusLine, statusCursor := renderTextInput(f.status, width)
 	bodyTop := len(header) + fieldRows
 
@@ -184,7 +184,11 @@ func (f *ruleForm) view(width, height int) (string, *tea.Cursor) {
 	// Only Update scrolls the textarea to its cursor after a size change.
 	f.body, _ = f.body.Update(nil)
 
-	content := strings.Join(append(header, statusLine, "Body:", f.body.View()), "\n")
+	bodyLabelStyle := textInputStyles.Blurred.Prompt
+	if f.body.Focused() {
+		bodyLabelStyle = textInputStyles.Focused.Prompt
+	}
+	content := strings.Join(append(header, statusLine, bodyLabelStyle.Render("Body:"), f.body.View()), "\n")
 	if statusCursor != nil {
 		statusCursor.Position.Y += len(header)
 		return content, statusCursor

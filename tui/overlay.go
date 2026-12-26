@@ -22,6 +22,14 @@ type bodyOverlay interface {
 	view(width, height int) (content string, cursor *tea.Cursor)
 }
 
+// popupOverlay is an overlay that also covers the bottom left of the current
+// view, without moving it.
+type popupOverlay interface {
+	overlay
+	// popup returns "" when there is nothing to show.
+	popup(maxWidth, maxHeight int) string
+}
+
 func (m *Model) closeOverlay() {
 	m.overlay = nil
 }
@@ -38,6 +46,7 @@ type textOverlay struct {
 func newTextInput(label, initial string) textinput.Model {
 	input := textinput.New()
 	input.Prompt = label
+	input.SetStyles(textInputStyles)
 	// The terminal's own cursor blinks without needing timer messages.
 	input.SetVirtualCursor(false)
 	input.SetValue(initial)
@@ -136,7 +145,7 @@ func (o *confirmOverlay) update(m *Model, msg tea.Msg) tea.Cmd {
 }
 
 func (o *confirmOverlay) footer(width int) (string, *tea.Cursor) {
-	return lipgloss.NewStyle().Width(width).Render(o.question + " (y/n)"), nil
+	return lipgloss.NewStyle().Width(width).Render(warningStyle.Render(o.question) + " (y/n)"), nil
 }
 
 // askConfirm runs onYes if the user presses y. n or esc cancels, and other keys

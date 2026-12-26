@@ -2,6 +2,8 @@
 
 A terminal application for inspecting inbound HTTP calls. Start its server on a port you choose, point a sender at a Channel URL, and see exactly what was sent: method, path, headers, query parameters and body. You can also decide what the sender gets back.
 
+![The Inspect View with the Channels, Requests and Request panes](docs/images/inspect-view.png)
+
 It is one program with no database, no configuration and no browser. It needs an interactive terminal of at least 40 columns by 10 rows.
 
 **Quitting discards everything.** Channels, Requests and Response Rules exist only in memory.
@@ -67,31 +69,33 @@ MockAPI keeps the newest 100 Requests across all Channels. When a new one arrive
 The application opens in the Inspect View, which has three panes:
 
 ```
-┌ 1 Channels ───────┬ 3 Request ───────────────────────┐
-│ > my-webhook      │ POST /my-webhook/users/123       │
-│   my-other        │ 2026-12-26 14:32:01              │
+╭ 1 Channels ───────┬ 3 Request ───────────────────────╮
+│                   │                                  │
 ├ 2 Requests ───────┤                                  │
-│ > POST /users/123 │ [Body]  Headers  Query  Response │
-│   GET  /          │ {                                │
-│                   │   "event": "push"                │
-│                   │ }                                │
-└───────────────────┴──────────────────────────────────┘
+│                   │                                  │
+╰───────────────────┴──────────────────────────────────╯
 ```
 
 - **Channels**: the most recently active first.
 - **Requests**: those of the selected Channel, newest first. New ones do not move your selection. The title counts them instead, as in `2 new`.
-- **Detail**: one Request, with the tabs Body, Headers, Query and Response. The Response tab shows the Served Response, and what the next matching call would get.
+- **Detail**: one Request, with its Headers, Query, Body and Response. It shows all of them at once, or one per tab after you press `a`. Response shows the Served Response, and what the next matching call would get.
+
+Pretty JSON bodies are highlighted, and methods and statuses have their own colours. The colours come from your terminal's theme, so yours can differ from the screenshots.
+
+One tab at a time, after a Response Rule was added:
+
+![Detail with only the Response tab, which shows a 201 from a Response Rule](docs/images/response-tab.png)
 
 A terminal narrower than 100 columns shows only the focused pane.
 
 | Key | Action |
 |---|---|
 | `1` / `2` / `3` | Focus Channels, Requests or Detail |
-| `h` / `l` | Previous / next pane |
 | `j` / `k` | Move down / up in a list, or scroll Detail |
 | `gg` / `G` | Top / bottom |
 | `ctrl-d` / `ctrl-u` | Half a page down / up |
 | `[` / `]` | Previous / next Detail tab |
+| `a` | Switch between all Detail tabs at once and one tab |
 | `enter` | Open the selected Channel or Request |
 | `r` | Switch between pretty and raw body |
 | `/` | Filter the focused list |
@@ -103,13 +107,15 @@ A terminal narrower than 100 columns shows only the focused pane.
 | `D` | Delete that Response Rule (Requests, Detail) |
 | `dd` | Clear the selected Channel's Requests (Channels, Requests) |
 
-Panes in brackets are the ones where the key works. Channels are filtered by Slug, and Requests by method or path. `dd` and `D` ask first: `y` confirms, `n` or `esc` cancels.
+Panes in brackets are the ones where the key works. The status bar shows the main keys of the focused pane, as many as fit. Channels are filtered by Slug, and Requests by method or path. `dd` and `D` ask first: `y` confirms, `n` or `esc` cancels.
 
 ---
 
 ## Watch View
 
-Press `w` to switch to the Watch View, a live stream of the Requests from all Channels with their bodies. The newest is at the bottom, and Rejected Requests are dimmed. A long body is cut, so open the Request to see all of it.
+![The Watch View with Requests from several Channels and one dimmed Rejected Request](docs/images/watch-view.png)
+
+Press `w` to switch to the Watch View, a live stream of the Requests from all Channels with their bodies. Each entry shows its time, method, path and response status. The newest is at the bottom, a bar marks the selected one, and Rejected Requests are dimmed. A long body is cut, so open the Request to see all of it.
 
 The view follows new entries until you move up. It then pauses and counts what arrives, until you press `G`.
 
@@ -166,6 +172,10 @@ Type `:` and then a command:
 | `:q` | Quit |
 
 While typing in a prompt, a filter or the command line, `enter` accepts and `esc` cancels.
+
+The command line shows a menu of the commands that match what you have typed. `tab` or `ctrl-n` fills in the next one, and `shift-tab` or `ctrl-p` the previous one. After the name of a command, the menu shows which arguments it takes.
+
+![The command line with its completion menu open](docs/images/command-menu.png)
 
 In help:
 

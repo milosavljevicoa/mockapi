@@ -58,7 +58,7 @@ func New(st *store.Store, srv *server.Server) Model {
 		copyWithSystem: copyWithSystemClipboard,
 		runInTerminal:  tea.Exec,
 		lastPort:       defaultPort,
-		inspect:        inspectState{bodyLines: &bodyLinesCache{}},
+		inspect:        inspectState{tab: tabBody, isShowingAll: true, bodyLines: &bodyLinesCache{}},
 		watch:          watchState{entries: &watchEntryCache{}},
 	}
 	m.askPort()
