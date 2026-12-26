@@ -32,11 +32,3 @@ go.work.sum
 # OS
 .DS_Store
 Thumbs.db
-
-# Frontend
-ui/node_modules/
-ui/lib/
-ui/static/
-ui/src/**/*.res.js
-ui/.merlin
-ui/.rescript-save

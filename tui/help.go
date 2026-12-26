@@ -1,0 +1,156 @@
+package tui
+
+import (
+	"strings"
+
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+)
+
+type helpEntry struct {
+	keys   string
+	action string
+}
+
+type helpSection struct {
+	title   string
+	entries []helpEntry
+}
+
+func helpSections() []helpSection {
+	return []helpSection{
+		{title: "Anywhere", entries: []helpEntry{
+			{"ctrl-c", "Quit"},
+		}},
+		{title: "Normal mode", entries: []helpEntry{
+			{":", "Open the command line"},
+			{"?", "Open help"},
+			{"w", "Switch between the Inspect View and the Watch View"},
+		}},
+		{title: "Inspect View", entries: []helpEntry{
+			{"1 / 2 / 3", "Focus Channels, Requests or Detail"},
+			{"h / l", "Previous / next pane"},
+			{"j / k", "Move down / up in a list, or scroll Detail"},
+			{"gg / G", "Top / bottom"},
+			{"ctrl-d / ctrl-u", "Half a page down / up"},
+			{"[ / ]", "Previous / next Detail tab"},
+			{"enter", "Open the selected Channel or Request"},
+			{"r", "Switch between pretty and raw body"},
+			{"/", "Filter the focused list"},
+			{"esc", "Clear the focused list's filter"},
+			{"n", "Create a Channel"},
+			{"y", "Copy the selected Channel's URL"},
+			{"Y", "Copy the selected Request's body (Requests, Detail)"},
+			{"e", "Edit the selected Request's Response Rule (Requests, Detail)"},
+			{"D", "Delete that Response Rule (Requests, Detail)"},
+			{"dd", "Clear the selected Channel's Requests (Channels, Requests)"},
+		}},
+		{title: "Watch View", entries: []helpEntry{
+			{"j / k", "Next / previous entry; k stops following"},
+			{"gg", "Oldest entry"},
+			{"G", "Newest entry, and follow new ones"},
+			{"ctrl-d / ctrl-u", "Half a page down / up"},
+			{"enter", "Open the selected Request in the Inspect View"},
+			{"/", "Filter by Slug, method, path or body"},
+			{"esc", "Clear the filter"},
+		}},
+		{title: "Response Rule form", entries: []helpEntry{
+			{"tab", "Switch between status and body"},
+			{"ctrl-s", "Save"},
+			{"ctrl-e", "Edit the body in $EDITOR"},
+			{"esc", "Cancel"},
+		}},
+		{title: "Commands", entries: commandHelp()},
+		{title: "While typing", entries: []helpEntry{
+			{"enter", "Accept"},
+			{"esc", "Cancel"},
+		}},
+		{title: "Help", entries: []helpEntry{
+			{"j / k", "Scroll down / up"},
+			{"ctrl-d / ctrl-u", "Half a page down / up"},
+			{"esc or ?", "Close"},
+		}},
+	}
+}
+
+func commandHelp() []helpEntry {
+	var entries []helpEntry
+	for _, c := range commands() {
+		entries = append(entries, helpEntry{keys: c.usage(), action: c.help})
+	}
+	return entries
+}
+
+func renderHelp(sections []helpSection, width int) string {
+	const gap = 2
+
+	keysWidth := 0
+	for _, section := range sections {
+		for _, entry := range section.entries {
+			keysWidth = max(keysWidth, lipgloss.Width(entry.keys)+gap)
+		}
+	}
+	keysStyle := lipgloss.NewStyle().Width(keysWidth)
+	actionStyle := lipgloss.NewStyle().Width(width - keysWidth)
+
+	var blocks []string
+	for _, section := range sections {
+		rows := []string{titleStyle.Render(section.title)}
+		for _, entry := range section.entries {
+			rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top,
+				keysStyle.Render(entry.keys), actionStyle.Render(entry.action)))
+		}
+		blocks = append(blocks, strings.Join(rows, "\n"))
+	}
+	return strings.Join(blocks, "\n\n")
+}
+
+type helpOverlay struct {
+	offset int
+}
+
+func (m *Model) openHelp() {
+	m.overlay = &helpOverlay{}
+}
+
+func (o *helpOverlay) modeName() string { return "HELP" }
+
+func (o *helpOverlay) update(m *Model, msg tea.Msg) tea.Cmd {
+	key, ok := msg.(tea.KeyPressMsg)
+	if !ok {
+		return nil
+	}
+
+	page := o.page(m.width, m.bodyHeight())
+	switch key.String() {
+	case "esc", "?":
+		m.closeOverlay()
+	case "j", "down":
+		page.ScrollDown(1)
+	case "k", "up":
+		page.ScrollUp(1)
+	case "ctrl+d":
+		page.HalfPageDown()
+	case "ctrl+u":
+		page.HalfPageUp()
+	}
+	o.offset = page.YOffset()
+	return nil
+}
+
+func (o *helpOverlay) footer(int) (string, *tea.Cursor) {
+	return "", nil
+}
+
+func (o *helpOverlay) view(width, height int) (string, *tea.Cursor) {
+	page := o.page(width, height)
+	return page.View(), nil
+}
+
+func (o *helpOverlay) page(width, height int) viewport.Model {
+	page := viewport.New(viewport.WithWidth(width), viewport.WithHeight(height))
+	page.SetContent(renderHelp(helpSections(), width))
+	page.SetYOffset(o.offset)
+	return page
+}

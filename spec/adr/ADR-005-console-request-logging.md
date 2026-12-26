@@ -1,7 +1,7 @@
 # ADR-005: Console Request Logging
 
 **Date:** 2026-10-28  
-**Status:** Accepted
+**Status:** Superseded by [ADR-007](ADR-007-terminal-application.md)
 
 ---
 

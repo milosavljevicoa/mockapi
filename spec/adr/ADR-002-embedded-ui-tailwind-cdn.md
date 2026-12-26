@@ -1,7 +1,7 @@
 # ADR-002: Embedded UI with Tailwind CSS CDN
 
 **Date:** 2026-10-28  
-**Status:** Accepted
+**Status:** Superseded by [ADR-006](ADR-006-vite-rescript-build.md), which is itself superseded by [ADR-007](ADR-007-terminal-application.md)
 
 ---
 

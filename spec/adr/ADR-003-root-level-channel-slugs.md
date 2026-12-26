@@ -3,6 +3,8 @@
 **Date:** 2026-10-28  
 **Status:** Accepted
 
+> **Note (2026-12-26):** `/_/` no longer serves anything, because [ADR-007](ADR-007-terminal-application.md) removed the dashboard and its API. The prefix is still not a valid Slug, so a call to it is now a Rejected Request and receives status `400`.
+
 ---
 
 ## Context

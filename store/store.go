@@ -1,10 +1,20 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
+)
+
+const (
+	maxRejectedRequests = 100
+
+	minRuleStatus = 200
+	maxRuleStatus = 599
 )
 
 type responseRule struct {
@@ -17,8 +27,10 @@ type Store struct {
 	mu       sync.RWMutex
 	channels map[string]*Channel
 	requests []*Request
+	rejected []*RejectedRequest
 	rules    map[string]*responseRule
 	cap      int
+	changes  chan struct{}
 }
 
 // New creates a new Store with the given global request capacity.
@@ -28,6 +40,25 @@ func New(cap int) *Store {
 		requests: make([]*Request, 0),
 		rules:    make(map[string]*responseRule),
 		cap:      cap,
+		changes:  make(chan struct{}, 1),
+	}
+}
+
+// Cap returns the maximum number of requests kept across all channels.
+func (s *Store) Cap() int {
+	return s.cap
+}
+
+// Changes signals that stored data has changed since the last receive. Several
+// changes may collapse into one signal, so it supports a single consumer.
+func (s *Store) Changes() <-chan struct{} {
+	return s.changes
+}
+
+func (s *Store) signalChange() {
+	select {
+	case s.changes <- struct{}{}:
+	default:
 	}
 }
 
@@ -53,6 +84,7 @@ func (s *Store) GetOrCreateChannel(slug string) *Channel {
 		CreatedAt: time.Now().UTC(),
 	}
 	s.channels[slug] = ch
+	s.signalChange()
 	return ch
 }
 
@@ -70,6 +102,7 @@ func (s *Store) CreateChannel(slug string) (*Channel, error) {
 		CreatedAt: time.Now().UTC(),
 	}
 	s.channels[slug] = ch
+	s.signalChange()
 	return ch, nil
 }
 
@@ -126,13 +159,44 @@ func (s *Store) AddRequest(r *Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.cap > 0 && len(s.requests) >= s.cap {
-		// Evict the oldest (front of slice) and nil it out so the GC
-		// can reclaim the *Request before reslicing.
-		s.requests[0] = nil
-		s.requests = s.requests[1:]
+	s.requests = appendCapped(s.requests, r, s.cap)
+	s.signalChange()
+}
+
+// AddRejected appends a rejected request, evicting the oldest one when the
+// limit is reached. Rejected requests do not count toward the request cap.
+func (s *Store) AddRejected(r *RejectedRequest) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.rejected = appendCapped(s.rejected, r, maxRejectedRequests)
+	s.signalChange()
+}
+
+// appendCapped appends item, evicting the oldest item when limit is reached.
+// A limit of zero or less means unlimited.
+func appendCapped[T any](items []*T, item *T, limit int) []*T {
+	if limit > 0 && len(items) >= limit {
+		// Nil out the evicted pointer so the GC can reclaim it even though the
+		// backing array is still reachable.
+		items[0] = nil
+		items = items[1:]
 	}
-	s.requests = append(s.requests, r)
+	return append(items, item)
+}
+
+// ListRequests returns the requests of all channels, oldest first.
+func (s *Store) ListRequests() []*Request {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.requests)
+}
+
+// ListRejected returns the rejected requests, oldest first.
+func (s *Store) ListRejected() []*RejectedRequest {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.rejected)
 }
 
 // GetRequests returns all requests for the given channel slug, newest first.
@@ -181,10 +245,29 @@ func (s *Store) ClearRequests(slug string) {
 	// Nil out the tail of the backing array so the GC can reclaim evicted
 	// *Request pointers that are no longer reachable through s.requests.
 	tail := s.requests[len(out):]
+	if len(tail) == 0 {
+		return
+	}
 	for i := range tail {
 		tail[i] = nil
 	}
 	s.requests = out
+	s.signalChange()
+}
+
+// ruleKey joins its parts with a null byte, which cannot appear in a slug or
+// an HTTP method, so distinct combinations never collide.
+func ruleKey(slug, method, path string) string {
+	return slug + "\x00" + method + "\x00" + path
+}
+
+// HasResponseRule reports whether a rule is set for the given
+// channel+method+path combination.
+func (s *Store) HasResponseRule(slug, method, path string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, ok := s.rules[ruleKey(slug, method, path)]
+	return ok
 }
 
 // GetResponseRule returns the configured response for a channel+method+path
@@ -194,27 +277,45 @@ func (s *Store) GetResponseRule(slug, method, path string) (int, []byte) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	// Null-byte separator cannot appear in valid HTTP method names or URL paths,
-	// preventing collisions between e.g. ("ab", "cd", "ef") and ("a", "bcd", "ef").
-	key := slug + "\x00" + method + "\x00" + path
-	if r, ok := s.rules[key]; ok {
-		body := make([]byte, len(r.body))
-		copy(body, r.body)
-		return r.status, body
+	if r, ok := s.rules[ruleKey(slug, method, path)]; ok {
+		return r.status, slices.Clone(r.body)
 	}
 	return 200, []byte("{}")
 }
 
 // SetResponseRule upserts a response rule for the given channel+method+path
-// combination. Returns an error when the channel slug is not registered.
+// combination. It returns an error, and changes nothing, when the channel is
+// not registered, the status is out of range, or the body is not valid JSON.
 func (s *Store) SetResponseRule(slug, method, path string, status int, body []byte) error {
+	if status < minRuleStatus || status > maxRuleStatus {
+		return fmt.Errorf("response status must be between %d and %d, got %d", minRuleStatus, maxRuleStatus, status)
+	}
+	if !json.Valid(body) {
+		return errors.New("response body must be valid JSON")
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, ok := s.channels[slug]; !ok {
-		return errors.New("channel not found")
+		return fmt.Errorf("channel %q not found", slug)
 	}
-	key := slug + "\x00" + method + "\x00" + path
-	s.rules[key] = &responseRule{status: status, body: body}
+	s.rules[ruleKey(slug, method, path)] = &responseRule{status: status, body: slices.Clone(body)}
+	s.signalChange()
 	return nil
+}
+
+// DeleteResponseRule removes the rule for the given channel+method+path
+// combination and reports whether one existed.
+func (s *Store) DeleteResponseRule(slug, method, path string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key := ruleKey(slug, method, path)
+	if _, ok := s.rules[key]; !ok {
+		return false
+	}
+	delete(s.rules, key)
+	s.signalChange()
+	return true
 }

@@ -1,194 +1,183 @@
 # MockAPI
 
-A single-binary Go server for inspecting inbound HTTP requests. Point a webhook sender at a channel URL, open the dashboard in your browser, and see exactly what was sent — method, headers, query params, body, and more.
+A terminal application for inspecting inbound HTTP calls. Start its server on a port you choose, point a sender at a Channel URL, and see exactly what was sent: method, path, headers, query parameters and body. You can also decide what the sender gets back.
 
-No database. No cloud dependency. No setup beyond cloning and running.
+It is one program with no database, no configuration and no browser. It needs an interactive terminal of at least 40 columns by 10 rows.
 
----
-
-## How it works
-
-```
-Webhook sender
-      │
-      ▼
-Go server :9000
-  ├── /{slug}/*        ← captures every inbound request
-  └── /_/api/*         ← REST API consumed by the dashboard
-              ↑
-     Vite dev server :5173
-          (ReScript + React UI,
-           proxies /_/api/ → :9000)
-              ↑
-           Browser
-```
-
-Requests are stored in an in-memory ring buffer (default cap: 100). All data is lost when the process exits.
+**Quitting discards everything.** Channels, Requests and Response Rules exist only in memory.
 
 ---
 
-## Prerequisites
+## Build and run
 
-- Go 1.22+
-- Node.js (for the UI)
-
----
-
-## Getting started
+You need Go 1.26 or later.
 
 ```bash
 git clone https://github.com/milosavljevicoa/mockapi
 cd mockapi
-make dev
+make run
 ```
 
-`make dev` starts both the Go backend and the Vite dev server concurrently:
+| Command | What it does |
+|---|---|
+| `make run` | Run the application |
+| `make build` | Build the `./mockapi` binary |
+| `make test` | Run `go vet` and the tests with the race detector |
 
-| Service | URL | Purpose |
-|---|---|---|
-| Go backend | `http://localhost:9000` | Webhook capture + API |
-| Dashboard | `http://localhost:5173` | Browser UI |
+There are no flags or environment variables to configure the server. The application opens with the server stopped and asks for a port, with `9000` filled in. Press `enter` to start, or `esc` to look around first and start later with `:start`.
 
+Then send something from another terminal:
 
-> Go does not hot-reload on `.go` file changes — restart `make dev` after editing Go files. ReScript compiles on save via the Vite plugin.
+```bash
+curl -X POST localhost:9000/my-webhook/users/123 -d '{"event":"push"}'
+```
+
+The server listens on all network interfaces, so other machines on your network can reach it too. Stopping it or moving it to another port keeps all data. If a new port is unavailable, you see the error and a running server stays where it is.
 
 ---
 
 ## Channels
 
-A channel is a named bucket that collects requests. The first path segment of any inbound URL is treated as the channel slug.
+A Channel is a named destination that groups Requests. The first segment of the URL path is the Channel's Slug:
 
 ```
 POST http://localhost:9000/my-webhook/users/123
-                           ^^^^^^^^^^^
-                           channel slug (auto-created if missing)
+                           ^^^^^^^^^^
+                           Slug
 ```
+
+A Request to an unknown Slug creates its Channel. You can also create one yourself with `n` or `:new`. If you give no Slug, you get a random one such as `silent-river-4821`.
 
 ### Slug rules
 
-- Lowercase letters, digits, and hyphens only
-- 3–50 characters
+- Lowercase letters, digits and hyphens only
+- 3 to 50 characters
 - Cannot start or end with a hyphen
-- Cannot start with `_` (reserved for internal routes)
 
-### Auto-generated slugs
+A call whose URL has no valid Slug, such as `/` or `/_/x`, is a Rejected Request. It receives status `400`, belongs to no Channel and appears only in the Watch View.
 
-When creating a channel without specifying a slug, one is generated in the format `{adjective}-{noun}-{4-digit-number}`, e.g. `silent-river-4821`.
+### How much is kept
 
----
-
-## Dashboard
-
-The UI is a three-panel layout:
-
-```
-┌──────────────┬──────────────────┬───────────────────┐
-│  Channels    │  Requests        │  Request detail   │
-│              │                  │                   │
-│ > my-webhook │  POST /users/123 │  Method: POST     │
-│   my-other   │  GET  /          │  Path: /users/123 │
-│              │  DELETE /id      │  Headers: ...     │
-│              │                  │  Body: { ... }    │
-└──────────────┴──────────────────┴───────────────────┘
-```
-
-**Channel panel** — lists channels sorted by most recently active. Use `+ New Channel` to create one with a custom or auto-generated slug. Each channel has a copy-URL action and a clear-requests action.
-
-**Request list** — newest first. Each row shows method (color-coded), path, timestamp, and body size. Click to load the detail panel.
-
-**Request detail** — tabs for Overview, Headers, Query Params, and Body. The Body tab has Pretty (JSON syntax-highlighted, form-encoded as key-value) and Raw sub-tabs.
+MockAPI keeps the newest 100 Requests across all Channels. When a new one arrives after that, the oldest is removed. Rejected Requests do not count toward this Cap.
 
 ---
 
-## Response overrides
+## Inspect View
 
-By default every captured request receives `200 OK` with `{}`. You can configure a custom response per `channel + method + path` combination via the dashboard or directly via the API. The next request matching that combination will receive your configured status and JSON body.
+The application opens in the Inspect View, which has three panes:
+
+```
+┌ 1 Channels ───────┬ 3 Request ───────────────────────┐
+│ > my-webhook      │ POST /my-webhook/users/123       │
+│   my-other        │ 2026-12-26 14:32:01              │
+├ 2 Requests ───────┤                                  │
+│ > POST /users/123 │ [Body]  Headers  Query  Response │
+│   GET  /          │ {                                │
+│                   │   "event": "push"                │
+│                   │ }                                │
+└───────────────────┴──────────────────────────────────┘
+```
+
+- **Channels**: the most recently active first.
+- **Requests**: those of the selected Channel, newest first. New ones do not move your selection. The title counts them instead, as in `2 new`.
+- **Detail**: one Request, with the tabs Body, Headers, Query and Response. The Response tab shows the Served Response, and what the next matching call would get.
+
+A terminal narrower than 100 columns shows only the focused pane.
+
+| Key | Action |
+|---|---|
+| `1` / `2` / `3` | Focus Channels, Requests or Detail |
+| `h` / `l` | Previous / next pane |
+| `j` / `k` | Move down / up in a list, or scroll Detail |
+| `gg` / `G` | Top / bottom |
+| `ctrl-d` / `ctrl-u` | Half a page down / up |
+| `[` / `]` | Previous / next Detail tab |
+| `enter` | Open the selected Channel or Request |
+| `r` | Switch between pretty and raw body |
+| `/` | Filter the focused list |
+| `esc` | Clear the focused list's filter |
+| `n` | Create a Channel |
+| `y` | Copy the selected Channel's URL |
+| `Y` | Copy the selected Request's body (Requests, Detail) |
+| `e` | Edit the selected Request's Response Rule (Requests, Detail) |
+| `D` | Delete that Response Rule (Requests, Detail) |
+| `dd` | Clear the selected Channel's Requests (Channels, Requests) |
+
+Panes in brackets are the ones where the key works. Channels are filtered by Slug, and Requests by method or path. `dd` and `D` ask first: `y` confirms, `n` or `esc` cancels.
 
 ---
 
-## Configuration
+## Watch View
 
-| Flag | Env var | Default | Description |
-|---|---|---|---|
-| `--port` | `PORT` | `9000` | Port for the Go server |
-| `--cap` | `CAP` | `100` | Global request cap (FIFO eviction) |
-| `--verbose` | — | `false` | Log headers and body to stdout per request |
+Press `w` to switch to the Watch View, a live stream of the Requests from all Channels with their bodies. The newest is at the bottom, and Rejected Requests are dimmed. A long body is cut, so open the Request to see all of it.
 
-CLI flags take precedence over env vars.
+The view follows new entries until you move up. It then pauses and counts what arrives, until you press `G`.
 
-```bash
-# Custom port
-go run . --port 8080
-
-# Custom cap via env var
-CAP=200 go run .
-
-# Verbose logging (headers + body printed to stdout)
-go run . --verbose
-```
+| Key | Action |
+|---|---|
+| `j` / `k` | Next / previous entry; `k` stops following |
+| `gg` | Oldest entry |
+| `G` | Newest entry, and follow new ones |
+| `ctrl-d` / `ctrl-u` | Half a page down / up |
+| `enter` | Open the selected Request in the Inspect View |
+| `/` | Filter by Slug, method, path or body |
+| `esc` | Clear the filter |
 
 ---
 
-## Console logging
+## Response Rules
 
-Every captured request is logged to stdout.
+Every Request receives the Default Response, status `200` with the body `{}`, unless a Response Rule matches it. A Response Rule sets the status and body for one Channel, method and exact path. The query string is ignored.
 
-**Default:**
-```
-2026/10/28 14:32:01 [POST] /my-webhook/users/123?token=abc | 200 | 12ms
-```
+To create or change one, select a Request that it should match and press `e`. The status must be from 200 to 599, and the body must be valid JSON. The rule applies from the next call on. A Request that was already captured keeps its Served Response.
 
-**`--verbose`** appends headers and the body (JSON is pretty-printed):
-```
-2026/10/28 14:32:01 [POST] /my-webhook/users/123?token=abc | 200 | 12ms
-  Headers:
-    Content-Type: application/json
-    X-Hub-Signature: sha256=abc123
-  Body:
-    {
-      "event": "push"
-    }
-```
+| Key | Action |
+|---|---|
+| `tab` | Switch between status and body |
+| `ctrl-s` | Save |
+| `ctrl-e` | Edit the body in `$EDITOR` |
+| `esc` | Cancel |
 
-Dashboard API calls (`/_/api/`) produce no console output.
+If `$EDITOR` is not set, `ctrl-e` opens `vi`.
 
 ---
 
-## REST API
+## Keys and commands everywhere
 
-The dashboard talks to these endpoints. You can also call them directly.
+These keys work in both views, except `ctrl-c`, which quits from anywhere:
 
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/_/api/channels` | List all channels |
-| `POST` | `/_/api/channels` | Create a channel (`{"slug":"my-name"}` or empty body for auto-slug) |
-| `GET` | `/_/api/channels/{slug}` | Get channel metadata |
-| `GET` | `/_/api/channels/{slug}/requests` | List requests (newest first) |
-| `GET` | `/_/api/channels/{slug}/requests/{id}` | Get a single request |
-| `PATCH` | `/_/api/channels/{slug}/requests/{id}` | Set response override for this request's `method+path` |
-| `DELETE` | `/_/api/channels/{slug}/requests` | Clear all requests for a channel |
+| Key | Action |
+|---|---|
+| `:` | Open the command line |
+| `?` | Open help |
+| `w` | Switch between the Inspect View and the Watch View |
+| `ctrl-c` | Quit |
 
-**PATCH body:**
-```json
-{
-  "response_status": 422,
-  "response_body": { "error": "validation failed" }
-}
-```
+Type `:` and then a command:
+
+| Command | Action |
+|---|---|
+| `:start [port]` | Start the server |
+| `:stop` | Stop the server and keep all data |
+| `:port <n>` | Move the server to port n, or start it there |
+| `:new [slug]` | Create a Channel, with a random Slug if none is given |
+| `:clear` | Clear the selected Channel's Requests |
+| `:help` | Open help |
+| `:q` | Quit |
+
+While typing in a prompt, a filter or the command line, `enter` accepts and `esc` cancels.
+
+In help:
+
+| Key | Action |
+|---|---|
+| `j` / `k` | Scroll down / up |
+| `ctrl-d` / `ctrl-u` | Half a page down / up |
+| `esc` or `?` | Close |
 
 ---
 
-## Build
+## More
 
-```bash
-# Build everything (UI then binary)
-make build
-
-# Build only the Go binary
-make build-api
-
-# Build only the UI (outputs to ui/static/)
-make build-ui
-```
-
-The binary (`./mockapi`) serves only the capture handler and the dashboard API — it does not serve the dashboard UI itself. For a UI you must run `make dev` or serve `ui/static/` separately.
+- [`docs/glossary.md`](docs/glossary.md) defines the terms used here and in the application.
+- [`spec/adr/`](spec/adr/) records why MockAPI works the way it does.

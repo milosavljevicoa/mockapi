@@ -1,6 +1,6 @@
 # ADR-006: Vite + ReScript Build Pipeline for the UI
 
-**Status**: Accepted  
+**Status**: Superseded by [ADR-007](ADR-007-terminal-application.md)  
 **Supersedes**: ADR-002  
 **Date**: 2026-10-30
 

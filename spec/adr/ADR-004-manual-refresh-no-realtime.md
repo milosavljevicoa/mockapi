@@ -1,7 +1,7 @@
 # ADR-004: Manual Refresh — No Real-Time Push
 
 **Date:** 2026-10-28  
-**Status:** Accepted
+**Status:** Superseded by [ADR-008](ADR-008-live-updates.md)
 
 ---
 
