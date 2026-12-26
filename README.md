@@ -64,3 +64,7 @@ These are the main ones. Press `?` in the application for the full list.
 `make build` builds the `./mockapi` binary. `make test` runs `go vet` and the tests with the race detector.
 
 The [glossary](docs/glossary.md) defines the terms used here, and [`spec/adr/`](spec/adr/) records why MockAPI works the way it does.
+
+## License
+
+[MIT](LICENSE)
