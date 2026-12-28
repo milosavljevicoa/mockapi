@@ -55,6 +55,16 @@ func renderWithMethod(line, method string, base lipgloss.Style) string {
 	return methodStyle.Inherit(base).Render(method) + base.Render(rest)
 }
 
+const selectionBarWidth = 2
+
+// selectionBar starts each line of a Request that is shown in a scroll.
+func selectionBar(isSelected bool) string {
+	if isSelected {
+		return accentStyle.Render("▌") + " "
+	}
+	return strings.Repeat(" ", selectionBarWidth)
+}
+
 func statusStyle(status int) lipgloss.Style {
 	switch {
 	case status >= 500:

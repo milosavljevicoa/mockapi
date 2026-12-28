@@ -20,7 +20,6 @@ const (
 	// maxWatchHeaderWidth keeps the status near the path on a wide screen.
 	maxWatchHeaderWidth = 100
 
-	watchMarkerWidth = 2
 	watchTimeFormat  = "15:04:05"
 	watchTimeGap     = "  "
 	watchIndentWidth = len(watchTimeFormat + watchTimeGap)
@@ -99,13 +98,10 @@ func (e *watchEntry) layoutFor(key watchLayoutKey) watchLayout {
 
 // markedLines returns the entry's lines, with a bar beside them if it is selected.
 func (e *watchEntry) markedLines(key watchLayoutKey, isSelected bool) []string {
-	marker := strings.Repeat(" ", watchMarkerWidth)
-	if isSelected {
-		marker = accentStyle.Render("▌") + " "
-	}
+	bar := selectionBar(isSelected)
 	lines := slices.Clone(e.layoutFor(key).lines)
 	for i := range lines {
-		lines[i] = marker + lines[i]
+		lines[i] = bar + lines[i]
 	}
 	return lines
 }

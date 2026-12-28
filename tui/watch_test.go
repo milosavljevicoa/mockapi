@@ -98,7 +98,7 @@ func TestWatchViewShowsAllChannelsInOrderOfArrival(t *testing.T) {
 	row := func(n int, target string, status int) string {
 		return fmt.Sprintf("  %s  %-43s  %d", arrivalTime(n), target, status)
 	}
-	indent := strings.Repeat(" ", watchMarkerWidth+watchIndentWidth)
+	indent := strings.Repeat(" ", selectionBarWidth+watchIndentWidth)
 	want := strings.Join([]string{
 		"─ Watch View " + strings.Repeat("─", 47),
 		row(1, "POST /brave-fox-1234/users/123", 200),
@@ -131,7 +131,7 @@ func TestSwitchingViewsKeepsTheirState(t *testing.T) {
 	selected, stream := i.selectedWatchID(), i.stream()
 	i.press("w")
 	i.assertSelected("my-channel", "r58")
-	i.assertFocus(paneRequests)
+	i.assertFocus(paneEndpoints)
 	i.model.showError(strings.Repeat("long notice ", 50))
 	i.receiveMany(1)
 	i.press("w")
@@ -157,7 +157,7 @@ func TestWatchCutsLongBodies(t *testing.T) {
 func TestWatchCountsWrappedLines(t *testing.T) {
 	i := newWatcher(t)
 	i.resize(60, 31)
-	i.add("my-channel", store.Request{Body: []byte(strings.Repeat("x", (60-watchMarkerWidth-watchIndentWidth)*25))})
+	i.add("my-channel", store.Request{Body: []byte(strings.Repeat("x", (60-selectionBarWidth-watchIndentWidth)*25))})
 	i.assertShows("… 5 more lines")
 	i.resize(100, 31)
 	i.assertHides("more line")
@@ -215,7 +215,7 @@ func TestMovingUpPausesAndGResumes(t *testing.T) {
 		i.press(keys...)
 		i.assertFollowing(false)
 		i.assertShows("paused")
-		i.assertHides(" new")
+		i.assertHides(" new ")
 
 		selected, stream := i.selectedWatchID(), i.stream()
 		i.receiveMany(2)
@@ -227,7 +227,7 @@ func TestMovingUpPausesAndGResumes(t *testing.T) {
 		i.press("G")
 		i.assertFollowing(true)
 		i.assertWatchSelected("r53")
-		i.assertHides(" new")
+		i.assertHides(" new ")
 		i.assertHides("paused")
 		i.receiveMany(1)
 		i.assertWatchSelected("r54")
@@ -317,7 +317,7 @@ func TestEnterOpensTheRequest(t *testing.T) {
 		t.Fatal("enter did not open the Inspect View")
 	}
 	i.assertSelected("second-channel", id)
-	i.assertFocus(paneDetail)
+	i.assertFocus(paneHistory)
 	i.press("w")
 	i.assertWatchSelected(id)
 }

@@ -124,7 +124,7 @@ func (m *Model) watchPageOf(width, bodyHeight int) watchPage {
 	const titleHeight = 1
 	return watchPage{
 		entries: filterWatchEntries(m.watch.entries.list(m.store), m.watch.filter),
-		layout:  watchLayoutKey{width: width - watchMarkerWidth, widthMethod: m.widthMethod},
+		layout:  watchLayoutKey{width: width - selectionBarWidth, widthMethod: m.widthMethod},
 		height:  max(1, bodyHeight-titleHeight),
 	}
 }

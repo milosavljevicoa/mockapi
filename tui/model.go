@@ -58,7 +58,7 @@ func New(st *store.Store, srv *server.Server) Model {
 		copyWithSystem: copyWithSystemClipboard,
 		runInTerminal:  tea.Exec,
 		lastPort:       defaultPort,
-		inspect:        inspectState{tab: tabBody, isShowingAll: true, bodyLines: &bodyLinesCache{}},
+		inspect:        inspectState{tab: tabBody, isShowingAll: true, layouts: &historyLayouts{}},
 		watch:          watchState{entries: &watchEntryCache{}},
 	}
 	m.askPort()
@@ -81,6 +81,7 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.handle(msg)
 	m.syncWatch()
+	m.forgetDistantLayouts()
 	return m, cmd
 }
 
@@ -90,6 +91,7 @@ func (m *Model) handle(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.correctHistoryLine(historyPage.notPastEnd)
 		return nil
 	case tea.ModeReportMsg:
 		// Bubble Tea switches its renderer on the same report.

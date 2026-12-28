@@ -96,25 +96,25 @@ func TestThreePaneLayout(t *testing.T) {
 	i.receive("stripe-test", "/x")
 	i.add("brave-fox-1234", store.Request{Path: "/users"})
 	i.receive("brave-fox-1234", "/health")
-	i.add("brave-fox-1234", store.Request{Method: "POST", Path: "/users/123", ContentType: "application/json", Body: []byte(`{"name":"Ana"}`)})
+	i.add("brave-fox-1234", store.Request{Method: "POST", Path: "/users/123", ContentType: "application/json", Body: []byte(`{"name":"Ana"}`), ServedStatus: 201})
 	i.press("gg", "2", "1", "k", "enter")
 
-	received := firstArrival.Add(4 * time.Second).Local().Format("2006-01-02 15:04:05")
+	receivedAt := firstArrival.Add(4 * time.Second).Local()
 	const layout = `
-╭ 1 Channels ─────────────────────┬ 3 Request ─────────────────────────────────────────────────────╮
+╭ 1 Channels ─────────────────────┬ 3 History · 1 of 1 · %s ─────────────────────────────────╮
 │ > brave-fox-1234                │ POST /brave-fox-1234/users/123                                 │
-│   stripe-test                   │ %s                                            │
-│                                 │                                                                │
-├ 2 Requests ─────────────────────┤ ── Headers ──                                                  │
-│ > POST /users/123               │ (no headers)                                                   │
-│   GET  /health                  │                                                                │
-│   GET  /users                   │ ── Query ──                                                    │
-│                                 │ (no query parameters)                                          │
-│                                 │                                                                │
-│                                 │ ── Body ──                                                     │
+│   stripe-test                   │                                                                │
+│                                 │ ▌ %s   201                                    │
+├ 2 Endpoints ────────────────────┤ ▌ ── Headers ──                                                │
+│ > POST /users/123   1           │ ▌ (no headers)                                                 │
+│   GET  /health      1           │ ▌                                                              │
+│   GET  /users       1           │ ▌ ── Query ──                                                  │
+│                                 │ ▌ (no query parameters)                                        │
+│                                 │ ▌                                                              │
+│                                 │ ▌ ── Body ──                                                   │
 ╰─────────────────────────────────┴────────────────────────────────────────────────────────────────╯
 `
-	want := fmt.Sprintf(strings.TrimPrefix(layout, "\n"), received)
+	want := fmt.Sprintf(strings.TrimPrefix(layout, "\n"), receivedAt.Format("15:04:05"), receivedAt.Format("2006-01-02 15:04:05"))
 	if got := i.screen(); !strings.HasPrefix(got, want) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
@@ -122,7 +122,7 @@ func TestThreePaneLayout(t *testing.T) {
 
 func TestFocusedPaneIsMarked(t *testing.T) {
 	i := newInspector(t)
-	titles := []string{" 1 Channels ", " 2 Requests ", " 3 Request "}
+	titles := []string{" 1 Channels ", " 2 Endpoints ", " 3 History "}
 	for focused, key := range []string{"1", "2", "3"} {
 		i.press(key)
 		for p, title := range titles {
@@ -139,7 +139,7 @@ func TestNarrowScreenShowsOnlyTheFocusedPane(t *testing.T) {
 	i.receive("my-channel", "/hello")
 	i.resize(99, 24)
 
-	titles := []string{"1 Channels", "2 Requests", "3 Request "}
+	titles := []string{"1 Channels", "2 Endpoints", "3 History "}
 	for focused, key := range []string{"1", "2", "3"} {
 		i.press(key)
 		for p, title := range titles {
@@ -151,7 +151,7 @@ func TestNarrowScreenShowsOnlyTheFocusedPane(t *testing.T) {
 		}
 	}
 	i.press("2")
-	i.assertShows("╭ 2 Requests")
+	i.assertShows("╭ 2 Endpoints")
 	i.resize(100, 24)
 	for _, title := range titles {
 		i.assertShows(title)
@@ -164,20 +164,18 @@ func TestPaneKeys(t *testing.T) {
 		key  string
 		want pane
 	}{
-		{"3", paneDetail}, {"2", paneRequests}, {"h", paneRequests}, {"l", paneRequests},
-		{"1", paneChannels}, {"enter", paneRequests}, {"enter", paneDetail}, {"enter", paneDetail},
+		{"3", paneHistory}, {"2", paneEndpoints}, {"h", paneEndpoints}, {"l", paneEndpoints},
+		{"1", paneChannels}, {"enter", paneEndpoints}, {"enter", paneHistory}, {"enter", paneHistory},
 	} {
 		i.press(step.key)
 		i.assertFocus(step.want)
 	}
 }
 
-func TestMovingInRequests(t *testing.T) {
+func TestMovingInEndpoints(t *testing.T) {
 	i := newInspector(t)
-	for range 50 {
-		i.receive("my-channel", "/x")
-	}
-	halfPage := i.halfPageOf(paneRequests)
+	i.receiveMany(50)
+	halfPage := i.halfPageOf(paneEndpoints)
 	i.press("2", "g", "g")
 	i.assertSelected("my-channel", "r50")
 	for _, step := range []struct{ keys, want string }{
@@ -188,7 +186,7 @@ func TestMovingInRequests(t *testing.T) {
 	} {
 		i.press(step.keys)
 		i.assertSelected("my-channel", step.want)
-		i.assertShows("> GET /x")
+		i.assertShows(fmt.Sprintf("> GET /%03s ", strings.TrimPrefix(step.want, "r")))
 	}
 }
 
@@ -224,8 +222,8 @@ func TestScrollingDetail(t *testing.T) {
 	i := newInspector(t)
 	i.add("my-channel", store.Request{Path: "/x", Body: manyLines(100)})
 	i.press("a")
-	halfPage := i.halfPageOf(paneDetail)
 	i.press("3")
+	halfPage := i.model.historyPage().height / 2
 	top := i.screen()
 
 	i.press("k")
@@ -233,11 +231,11 @@ func TestScrollingDetail(t *testing.T) {
 		t.Error("k scrolled above the top")
 	}
 	i.press("j")
-	if got := i.model.inspect.selection.detailOffset; got != 1 {
+	if got := i.model.inspect.selection.line; got != 1 {
 		t.Errorf("offset after j = %d, want 1", got)
 	}
 	i.press("k", "ctrl+d")
-	if got := i.model.inspect.selection.detailOffset; got != halfPage {
+	if got := i.model.inspect.selection.line; got != halfPage {
 		t.Errorf("offset after ctrl-d = %d, want %d", got, halfPage)
 	}
 	i.press("ctrl+u")
@@ -250,7 +248,7 @@ func TestScrollingDetail(t *testing.T) {
 	bottom := i.screen()
 	i.press("j", "ctrl+d")
 	if i.screen() != bottom {
-		t.Error("Detail scrolled below the end")
+		t.Error("the History scrolled below the end")
 	}
 	i.press("k", "g", "g")
 	if i.screen() != top {
@@ -386,7 +384,7 @@ func TestResponseTab(t *testing.T) {
 	i.assertHides("never")
 }
 
-func TestRequestsAreListedWithoutTheSlug(t *testing.T) {
+func TestEndpointsAreListedWithoutTheSlug(t *testing.T) {
 	i := newInspector(t)
 	i.receive("my-channel", "")
 	i.receive("my-channel", "/")
@@ -424,7 +422,7 @@ func TestFilterChannels(t *testing.T) {
 	i.assertHides("/FOzz")
 }
 
-func TestFilterRequests(t *testing.T) {
+func TestFilterEndpoints(t *testing.T) {
 	i := newInspector(t)
 	i.add("my-channel", store.Request{Method: "POST", Path: "/users"})
 	i.receive("my-channel", "/Health")
@@ -436,17 +434,17 @@ func TestFilterRequests(t *testing.T) {
 		i.press("enter")
 		i.assertSelected("my-channel", want)
 		i.assertShows("· /" + filter)
-		if got := len(i.model.visibleRequests()); got != 1 {
-			t.Errorf("filter %q shows %d Requests, want 1", filter, got)
+		if got := len(i.model.visibleEndpoints()); got != 1 {
+			t.Errorf("filter %q shows %d Endpoints, want 1", filter, got)
 		}
 		i.press("esc")
 	}
 
 	i.press("/")
 	i.typeText("my-channel")
-	i.assertShows("No Request matches the filter.")
+	i.assertShows("No Endpoint matches the filter.")
 	i.press("esc")
-	i.assertHides("No Request matches")
+	i.assertHides("No Endpoint matches")
 }
 
 func TestEscClearsOnlyTheFocusedFilter(t *testing.T) {
@@ -454,13 +452,13 @@ func TestEscClearsOnlyTheFocusedFilter(t *testing.T) {
 	i.receive("my-channel", "/users")
 	i.press("1", "/", "m", "enter", "2", "/", "u", "enter")
 	i.assertShows("1 Channels · /m")
-	i.assertShows("2 Requests · /u")
+	i.assertShows("2 Endpoints · /u")
 
 	i.press("3", "esc")
 	i.assertShows("1 Channels · /m")
 	i.press("2", "esc")
 	i.assertShows("1 Channels · /m")
-	i.assertHides("2 Requests · /u")
+	i.assertHides("2 Endpoints · /u")
 }
 
 func TestFilterDoesNothingInDetail(t *testing.T) {
@@ -492,15 +490,15 @@ func TestReadingIsNotDisturbedByTraffic(t *testing.T) {
 	i := newInspector(t)
 	reading := i.add("my-channel", store.Request{Path: "/long", Headers: http.Header{"X-Long": {string(manyLines(100))}}})
 	i.press("]", "3", "ctrl+d")
-	detail := i.detailPane()
+	history := i.historyPane()
 
 	for range 30 {
 		i.receive("other-channel", "/noise")
 		i.receive("my-channel", "/noise")
 	}
 	i.assertSelected("my-channel", reading)
-	if got := i.detailPane(); got != detail {
-		t.Errorf("Detail changed from:\n%s\nto:\n%s", detail, got)
+	if got := i.historyPane(); got != history {
+		t.Errorf("the History changed from:\n%s\nto:\n%s", history, got)
 	}
 	i.assertShows("> GET /long")
 	i.assertShows("30 new")
@@ -512,11 +510,11 @@ func TestReadingIsNotDisturbedByTraffic(t *testing.T) {
 	}
 }
 
-func (i *inspector) detailPane() string {
+func (i *inspector) historyPane() string {
 	i.t.Helper()
 	var rows []string
 	for _, line := range strings.Split(i.screen(), "\n") {
-		if cells := strings.Split(line, "│"); len(cells) > 2 {
+		if cells := strings.Split(strings.ReplaceAll(line, "┤", "│"), "│"); len(cells) > 2 {
 			rows = append(rows, cells[len(cells)-2])
 		}
 	}
@@ -526,26 +524,26 @@ func (i *inspector) detailPane() string {
 func TestNewRequestsMarker(t *testing.T) {
 	i := newInspector(t)
 	i.receive("my-channel", "/a")
-	i.assertHides(" new")
+	i.assertHides(" new ")
 
 	i.receive("my-channel", "/b")
 	i.receive("other-channel", "/b")
 	i.receive("my-channel", "/c")
 	i.assertSelected("my-channel", "r1")
-	i.assertShows("2 Requests · 2 new")
+	i.assertShows("2 Endpoints · 2 new")
 
 	i.press("2", "k")
-	i.assertShows("2 new")
+	i.assertShows("1 new")
 	i.press("k")
-	i.assertHides(" new")
+	i.assertHides(" new ")
 	i.press("j")
-	i.assertHides(" new")
+	i.assertHides(" new ")
 
 	i.receive("my-channel", "/d")
 	i.assertShows("1 new")
 	i.press("1", "k")
 	i.press("G", "g", "g")
-	i.assertHides(" new")
+	i.assertHides(" new ")
 }
 
 func TestNewRequestsMarkerClearsWhenTheChannelChanges(t *testing.T) {
@@ -559,10 +557,10 @@ func TestNewRequestsMarkerClearsWhenTheChannelChanges(t *testing.T) {
 	i.assertShows("1 new")
 	i.press("j")
 	i.assertSelected("other-channel", "r1")
-	i.assertHides(" new")
+	i.assertHides(" new ")
 	i.press("k")
 	i.assertSelected("my-channel", "r3")
-	i.assertHides(" new")
+	i.assertHides(" new ")
 }
 
 func TestNewRequestsMarkerCountsOnlyMatches(t *testing.T) {
@@ -572,9 +570,9 @@ func TestNewRequestsMarkerCountsOnlyMatches(t *testing.T) {
 	i.typeText("users")
 	i.press("enter")
 	i.receive("my-channel", "/health")
-	i.assertHides(" new")
+	i.assertHides(" new ")
 	i.receive("my-channel", "/users")
-	i.assertShows("2 Requests · 1 new · /users")
+	i.assertShows("2 Endpoints · 1 new · /users")
 }
 
 func TestRemovedRequestSelectsItsNeighbour(t *testing.T) {
@@ -595,7 +593,7 @@ func TestRemovedRequestSelectsItsNeighbour(t *testing.T) {
 
 	back := i.receive("my-channel", "/back")
 	i.assertSelected("my-channel", back)
-	i.assertHides(" new")
+	i.assertHides(" new ")
 }
 
 func TestRemovedRequestWithAFilterSelectsAVisibleNeighbour(t *testing.T) {
@@ -631,7 +629,7 @@ func TestEmptyPanesSayWhatToDo(t *testing.T) {
 	i.assertShows("No Channels yet.")
 	i.assertShows(":start")
 	i.assertShows("Select a Channel to see its")
-	i.assertShows("Select a Request to see its details.")
+	i.assertShows("Select an Endpoint to see its History.")
 
 	port := freePort(t)
 	i.runCommand(fmt.Sprintf("start %d", port))
@@ -660,9 +658,9 @@ func TestOpenRequest(t *testing.T) {
 		t.Error("the Inspect View is not open")
 	}
 	i.assertSelected("other-channel", "r2")
-	i.assertFocus(paneDetail)
+	i.assertFocus(paneHistory)
 	i.assertShows("GET /other-channel/b")
-	i.assertShows("┬ 3 Request ")
+	i.assertShows("┬ 3 History · 1 of 1 ")
 	i.assertHides("· /")
 }
 
@@ -674,7 +672,7 @@ func TestOpenRequestKeepsFiltersThatShowIt(t *testing.T) {
 	i.model.openRequest("my-channel", "r1")
 	i.assertSelected("my-channel", "r1")
 	i.assertShows("1 Channels · /m")
-	i.assertShows("2 Requests · 1 new · /a")
+	i.assertShows("2 Endpoints · 1 new · /a")
 }
 
 func TestOpenRemovedRequestChangesNothing(t *testing.T) {
@@ -707,10 +705,10 @@ func TestBordersHoldWithWideAndHostileText(t *testing.T) {
 		if method == ansi.GraphemeWidth {
 			i.update(tea.ModeReportMsg{Mode: ansi.ModeUnicodeCore, Value: ansi.ModeReset})
 		}
-		for range 3 {
+		for n := range 6 {
 			i.add("my-channel", store.Request{
-				Method:      strings.Repeat("LONG", 20),
-				Path:        "/" + text,
+				Method:      strings.Repeat("LONG", 20*(n%2)) + "GET",
+				Path:        fmt.Sprintf("/%d%s", n/3, text),
 				Headers:     http.Header{"X-" + text: {text}},
 				Query:       map[string][]string{text: {text}},
 				Body:        []byte(text),
@@ -771,17 +769,4 @@ func hasBorderAt(method ansi.Method, row string, column int) bool {
 		}
 	}
 	return false
-}
-
-func TestLargeBodyIsFormattedOnce(t *testing.T) {
-	i := newInspector(t)
-	i.add("my-channel", store.Request{Body: manyLines(1000)})
-	i.press("3")
-	i.screen()
-	first := &i.model.inspect.bodyLines.lines[0]
-	i.press("j", "j")
-	i.screen()
-	if &i.model.inspect.bodyLines.lines[0] != first {
-		t.Error("scrolling formatted the body again")
-	}
 }

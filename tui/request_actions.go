@@ -10,7 +10,7 @@ import (
 
 func (m *Model) withFocusedRequest(act func(m *Model, r *store.Request) tea.Cmd) tea.Cmd {
 	if m.inspect.focus == paneChannels {
-		m.showNotice("move to Requests or Detail first")
+		m.showNotice("move to Endpoints or History first")
 		return nil
 	}
 	request, ok := m.selectedRequest()
@@ -29,33 +29,15 @@ func (m *Model) copyRequestBody(r *store.Request) tea.Cmd {
 	return m.copyText(string(r.Body), fmt.Sprintf("the body (%d bytes)", len(r.Body)))
 }
 
-// ruleTarget is what a Response Rule applies to.
-type ruleTarget struct{ slug, method, path string }
-
-func targetOf(r *store.Request) ruleTarget {
-	return ruleTarget{slug: r.ChannelSlug, method: r.Method, path: r.Path}
-}
-
-func (t ruleTarget) label() string {
-	return sanitizeLine(t.method + " " + t.path)
-}
-
-// shortLabel keeps a question or a notice from filling the screen, since the
-// sender decides how long a path is.
-func (t ruleTarget) shortLabel() string {
-	const maxWidth = 100
-	return shorten(t.label(), maxWidth)
-}
-
 func (m *Model) editResponseRule(r *store.Request) tea.Cmd {
-	target := targetOf(r)
+	target := endpointOf(r)
 	status, body := m.store.GetResponseRule(target.slug, target.method, target.path)
 	m.overlay = newRuleForm(target, status, string(body))
 	return nil
 }
 
 func (m *Model) askDeleteResponseRule(r *store.Request) tea.Cmd {
-	target := targetOf(r)
+	target := endpointOf(r)
 	if !m.store.HasResponseRule(target.slug, target.method, target.path) {
 		m.showNotice("no Response Rule to delete for " + target.shortLabel())
 		return nil

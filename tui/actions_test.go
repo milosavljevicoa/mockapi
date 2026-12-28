@@ -168,9 +168,9 @@ func TestSystemClipboardFailureIsShown(t *testing.T) {
 
 func TestClearRequests(t *testing.T) {
 	for name, askToClear := range map[string]func(i *inspector){
-		"dd in Channels": func(i *inspector) { i.press("1", "d", "d") },
-		"dd in Requests": func(i *inspector) { i.press("2", "d", "d") },
-		"command":        func(i *inspector) { i.runCommand("clear") },
+		"dd in Channels":  func(i *inspector) { i.press("1", "d", "d") },
+		"dd in Endpoints": func(i *inspector) { i.press("2", "d", "d") },
+		"command":         func(i *inspector) { i.runCommand("clear") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			i := newInspector(t)
@@ -248,10 +248,10 @@ func TestKeysWithNothingToActOn(t *testing.T) {
 		{"dd without Requests", emptyChannel, []string{"d", "d"}, "my-channel has no Requests to clear"},
 		{"Y without a body", withRequest, []string{"2", "Y"}, "no body to copy"},
 		{"D without a rule", withRequest, []string{"2", "D"}, "no Response Rule to delete for GET /my-channel/x"},
-		{"Y in Channels", withRequest, []string{"1", "Y"}, "move to Requests or Detail first"},
-		{"e in Channels", withRequest, []string{"1", "e"}, "move to Requests or Detail first"},
-		{"D in Channels", withRequest, []string{"1", "D"}, "move to Requests or Detail first"},
-		{"dd in Detail", withRequest, []string{"3", "d", "d"}, "move to Channels or Requests first"},
+		{"Y in Channels", withRequest, []string{"1", "Y"}, "move to Endpoints or History first"},
+		{"e in Channels", withRequest, []string{"1", "e"}, "move to Endpoints or History first"},
+		{"D in Channels", withRequest, []string{"1", "D"}, "move to Endpoints or History first"},
+		{"dd in History", withRequest, []string{"3", "d", "d"}, "move to Channels or Endpoints first"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			i := newInspector(t)

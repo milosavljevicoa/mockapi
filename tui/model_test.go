@@ -331,7 +331,7 @@ func TestScreenAlwaysFillsTheTerminalExactly(t *testing.T) {
 			}
 		},
 		"delete rule": func() {
-			a.model.askConfirm("Delete "+ruleTarget{path: strings.Repeat("/x", 9000)}.shortLabel()+"?", nil)
+			a.model.askConfirm("Delete "+endpoint{path: strings.Repeat("/x", 9000)}.shortLabel()+"?", nil)
 		},
 	}
 	for name, enter := range states {
@@ -353,7 +353,7 @@ func TestScreenAlwaysFillsTheTerminalExactly(t *testing.T) {
 }
 
 func openLongRuleForm(m *Model, notice string) {
-	target := ruleTarget{slug: "abc", method: "POST", path: strings.Repeat("/long 世界", 200)}
+	target := endpoint{slug: "abc", method: "POST", path: strings.Repeat("/long 世界", 200)}
 	m.overlay = newRuleForm(target, 200, strings.Repeat("long 世界 line\n", 100))
 	m.showError(notice)
 }

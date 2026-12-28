@@ -2,7 +2,7 @@
 
 A terminal application for inspecting inbound HTTP calls. Point a webhook or any other sender at it, see exactly what was sent, and decide what the sender gets back.
 
-![The Inspect View with the Channels, Requests and Request panes](docs/images/inspect-view.png)
+![The Inspect View with the Channels, Endpoints and History panes](docs/images/inspect-view.png)
 
 It is one program with no database, no configuration and no browser. **Quitting discards everything**, because all data is kept in memory.
 
@@ -30,7 +30,9 @@ The server listens on all network interfaces, so other machines on your network 
 
 **Requests** are kept up to the newest 100 across all Channels.
 
-**Response Rules** set the status and JSON body returned for one Channel, method and exact path. To create one, select a Request that it should match and press `e`. Without a rule, the sender gets `200` with the body `{}`.
+**Endpoints** group the Requests of a Channel by method and exact path. The query is not part of the path. The Requests of one Endpoint are its History, newest first. The third pane shows all of them in one scroll, and marks the one at the top as selected.
+
+**Response Rules** set the status and JSON body returned for one Endpoint. To create one, select the Endpoint and press `e`. Without a rule, the sender gets `200` with the body `{}`.
 
 **Two views** show the Requests. The Inspect View, shown above, is for browsing one Channel at a time. The Watch View is a live stream from all Channels:
 
@@ -43,13 +45,15 @@ These are the main ones. Press `?` in the application for the full list.
 | Key | Action |
 |---|---|
 | `w` | Switch between the Inspect View and the Watch View |
-| `1` / `2` / `3` | Focus Channels, Requests or Detail |
-| `j` / `k` | Move down / up |
+| `1` / `2` / `3` | Focus Channels, Endpoints or History |
+| `j` / `k` | Move down / up, or scroll the History |
+| `h` / `l` | Start of the newer / older Request |
+| `space` | Start of the selected Request |
 | `enter` | Open the selected item |
 | `/` | Filter |
 | `n` | Create a Channel |
 | `y` / `Y` | Copy the Channel's URL / the Request's body |
-| `e` / `D` | Edit / delete the Request's Response Rule |
+| `e` / `D` | Edit / delete the Endpoint's Response Rule |
 | `dd` | Clear the Channel's Requests |
 | `ctrl-c` | Quit |
 

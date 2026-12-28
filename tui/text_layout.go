@@ -25,9 +25,24 @@ func shorten(line string, width int) string {
 	if widestMethod.StringWidth(line) <= width {
 		return line
 	}
+	return cutWithEllipsis(line, width)
+}
+
+func cutWithEllipsis(line string, width int) string {
 	const ellipsis = "…"
 	// ansi.Method.Truncate ignores its method when it checks whether text fits.
 	return wrapLines(line, width-len([]rune(ellipsis)))[0] + ellipsis
+}
+
+// wrapLinesUpTo is wrapLines, but shortens text that needs more than maxLines.
+func wrapLinesUpTo(maxLines int, text string, width int) []string {
+	lines := wrapLines(text, width)
+	if len(lines) <= maxLines {
+		return lines
+	}
+	lines = lines[:maxLines]
+	lines[maxLines-1] = cutWithEllipsis(lines[maxLines-1], width)
+	return lines
 }
 
 // widestMethod adds up the widths of single characters. Terminals that measure

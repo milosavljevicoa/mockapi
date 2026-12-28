@@ -14,8 +14,8 @@ type pane int
 
 const (
 	paneChannels pane = iota
-	paneRequests
-	paneDetail
+	paneEndpoints
+	paneHistory
 	paneCount
 )
 
@@ -37,21 +37,24 @@ const toTheEnd = math.MaxInt32
 // inspectState is the state of the Inspect View.
 type inspectState struct {
 	focus        pane
-	filters      [paneCount]string // Detail has no filter
+	filters      [paneCount]string // the History has no filter
 	selection    inspectSelection
 	tab          detailTab
-	isShowingAll bool // Detail shows the contents of every tab
+	isShowingAll bool // the History shows the contents of every tab
 	isRaw        bool
-	bodyLines    *bodyLinesCache
+	layouts      *historyLayouts
 }
 
 // inspectSelection holds names instead of row numbers, because rows move when
 // Requests arrive. Empty strings mean that nothing is selected.
 type inspectSelection struct {
-	slug         string
-	requestID    string
-	lastSeenID   string // Requests newer than this one count as new
-	detailOffset int
+	endpoint  endpoint // only the Slug is set when no Request is selected
+	requestID string
+	seen      *seenRequests
+
+	// line is the Request's line at the top of the History. A line number in the
+	// whole scroll would move the screen whenever a Request arrives.
+	line int
 }
 
 // openRequest shows one Request in the Inspect View.
@@ -63,14 +66,14 @@ func (m *Model) openRequest(slug, id string) {
 	}
 
 	m.view = viewInspect
-	m.inspect.focus = paneDetail
-	if !m.matchesRequestFilter(request) {
-		m.inspect.filters[paneRequests] = ""
+	m.inspect.focus = paneHistory
+	if !m.matchesEndpointFilter(endpointOf(request)) {
+		m.inspect.filters[paneEndpoints] = ""
 	}
 	m.revealChannel(slug)
-	requests := m.visibleRequests()
-	if index := indexOfRequest(requests, id); index >= 0 {
-		m.selectRequest(requests, index)
+	history := historyOf(m.store.GetRequests(slug), endpointOf(request))
+	if index := indexOfRequest(history, id); index >= 0 {
+		m.selectRequest(history, index)
 	}
 }
 
@@ -79,11 +82,11 @@ func (m *Model) handleInspectKey(key string) tea.Cmd {
 	case "1":
 		m.inspect.focus = paneChannels
 	case "2":
-		m.inspect.focus = paneRequests
+		m.inspect.focus = paneEndpoints
 	case "3":
-		m.inspect.focus = paneDetail
+		m.inspect.focus = paneHistory
 	case "enter":
-		m.inspect.focus = min(m.inspect.focus+1, paneDetail)
+		m.inspect.focus = min(m.inspect.focus+1, paneHistory)
 	case "j":
 		m.moveInFocusedPane(1)
 	case "k":
@@ -96,16 +99,24 @@ func (m *Model) handleInspectKey(key string) tea.Cmd {
 		m.moveInFocusedPane(m.halfPage())
 	case "ctrl+u":
 		m.moveInFocusedPane(-m.halfPage())
+	case "l":
+		m.stepInFocusedPane(1)
+	case "h":
+		m.stepInFocusedPane(-1)
+	case "space":
+		if m.inspect.focus != paneChannels {
+			m.inspect.selection.line = 0
+		}
 	case "[":
 		m.showTab(max(m.inspect.tab-1, 0))
 	case "]":
 		m.showTab(min(m.inspect.tab+1, tabCount-1))
 	case "a":
 		m.inspect.isShowingAll = !m.inspect.isShowingAll
-		m.inspect.selection.detailOffset = 0
+		m.inspect.selection.line = 0
 	case "r":
 		m.inspect.isRaw = !m.inspect.isRaw
-		m.inspect.selection.detailOffset = 0
+		m.inspect.selection.line = 0
 	case "/":
 		m.startPaneFilter()
 	case "esc":
@@ -121,8 +132,8 @@ func (m *Model) handleInspectKey(key string) tea.Cmd {
 	case "D":
 		return m.withFocusedRequest((*Model).askDeleteResponseRule)
 	case "dd":
-		if m.inspect.focus == paneDetail {
-			m.showNotice("move to Channels or Requests first")
+		if m.inspect.focus == paneHistory {
+			m.showNotice("move to Channels or Endpoints first")
 			return nil
 		}
 		return m.withSelectedChannel((*Model).askClearRequests)
@@ -136,10 +147,13 @@ func (m *Model) showTab(tab detailTab) {
 	}
 	m.inspect.tab = tab
 	m.inspect.isShowingAll = false
-	m.inspect.selection.detailOffset = 0
+	m.inspect.selection.line = 0
 }
 
 func (m *Model) halfPage() int {
+	if m.inspect.focus == paneHistory {
+		return m.historyPage().half()
+	}
 	size := newInspectLayout(m.width, m.bodyHeight()).paneSizes[m.inspect.focus]
 	return max(1, size.height/2)
 }
@@ -151,21 +165,92 @@ func (m *Model) moveInFocusedPane(rows int) {
 		if len(channels) == 0 {
 			return
 		}
-		index := indexOfChannel(channels, m.inspect.selection.slug)
+		index := indexOfChannel(channels, m.inspect.selection.endpoint.slug)
 		m.selectChannel(channels[clampIndex(index+rows, len(channels))].Slug)
-	case paneRequests:
-		requests := m.visibleRequests()
-		if len(requests) == 0 {
+	case paneEndpoints:
+		groups := m.visibleEndpoints()
+		if len(groups) == 0 {
 			return
 		}
-		index := indexOfRequest(requests, m.inspect.selection.requestID)
-		m.selectRequest(requests, clampIndex(index+rows, len(requests)))
-	case paneDetail:
-		size := newInspectLayout(m.width, m.bodyHeight()).paneSizes[paneDetail]
-		lastOffset := max(0, len(m.detailLines(size.textWidth()))-size.height)
-		offset := min(m.inspect.selection.detailOffset, lastOffset)
-		m.inspect.selection.detailOffset = min(max(offset+rows, 0), lastOffset)
+		index := indexOfEndpoint(groups, m.inspect.selection.endpoint)
+		if target := clampIndex(index+rows, len(groups)); target != index {
+			m.selectRequest(groups[target].history, 0)
+		}
+	case paneHistory:
+		m.moveInHistory(func(page historyPage, from historyPosition) historyPosition {
+			return page.scroll(from, rows)
+		})
 	}
+}
+
+func (m *Model) stepInFocusedPane(steps int) {
+	if m.inspect.focus != paneChannels {
+		m.stepInHistory(steps)
+	}
+}
+
+// stepInHistory goes to the start of another Request. Positive steps go to older
+// Requests, negative ones to newer. At either end of the History nothing moves.
+func (m *Model) stepInHistory(steps int) {
+	history := m.selectedHistory()
+	if len(history) == 0 {
+		return
+	}
+	index := m.selectedIndex(history)
+	if target := clampIndex(index+steps, len(history)); target != index {
+		m.selectRequest(history, target)
+	}
+}
+
+func (m *Model) moveInHistory(move func(page historyPage, from historyPosition) historyPosition) {
+	page := m.historyPage()
+	if len(page.requests) == 0 {
+		return
+	}
+	m.selectPosition(page.requests, move(page, m.historyPosition(page)))
+}
+
+func (m *Model) historyPage() historyPage {
+	return m.historyPageOf(newInspectLayout(m.width, m.bodyHeight()).paneSizes[paneHistory])
+}
+
+// selectedIndex finds the selected Request in its History, which must not be
+// empty. If the store removed it just before the screen is drawn, this returns
+// the one that syncSelection will select.
+func (m *Model) selectedIndex(history []*store.Request) int {
+	if index := indexOfRequest(history, m.inspect.selection.requestID); index >= 0 {
+		return index
+	}
+	return len(history) - 1
+}
+
+// historyPosition needs a page with at least one Request.
+func (m *Model) historyPosition(page historyPage) historyPosition {
+	index := m.selectedIndex(page.requests)
+	if page.requests[index].ID != m.inspect.selection.requestID {
+		return historyPosition{index: index}
+	}
+	return page.within(historyPosition{index, m.inspect.selection.line})
+}
+
+// correctHistoryLine applies a correction that keeps the same Request selected.
+func (m *Model) correctHistoryLine(correct func(historyPage, historyPosition) historyPosition) {
+	if m.inspect.selection.line == 0 || m.isTooSmall() {
+		return
+	}
+	if page := m.historyPage(); len(page.requests) > 0 {
+		m.inspect.selection.line = correct(page, m.historyPosition(page)).line
+	}
+}
+
+func (m *Model) forgetDistantLayouts() {
+	history := m.selectedHistory()
+	index := indexOfRequest(history, m.inspect.selection.requestID)
+	if index < 0 {
+		*m.inspect.layouts = historyLayouts{}
+		return
+	}
+	m.inspect.layouts.forgetFarFrom(historyPosition{index, m.inspect.selection.line}, history, m.height)
 }
 
 func clampIndex(index, length int) int {
@@ -181,37 +266,49 @@ func (m *Model) revealChannel(slug string) {
 }
 
 func (m *Model) selectChannel(slug string) {
-	if slug == m.inspect.selection.slug {
+	if slug == m.inspect.selection.endpoint.slug {
 		return
 	}
-	m.inspect.selection = inspectSelection{slug: slug, lastSeenID: m.newestRequestID(slug)}
-	if requests := m.visibleRequests(); len(requests) > 0 {
-		m.selectRequest(requests, 0)
+	m.inspect.selection = inspectSelection{
+		endpoint: endpoint{slug: slug},
+		seen:     allSeen(groupByEndpoint(m.store.GetRequests(slug))),
+	}
+	if groups := m.visibleEndpoints(); len(groups) > 0 {
+		m.selectRequest(groups[0].history, 0)
 	}
 }
 
-func (m *Model) selectRequest(visible []*store.Request, index int) {
+// selectRequest goes to the start of a Request.
+func (m *Model) selectRequest(history []*store.Request, index int) {
+	m.selectPosition(history, historyPosition{index: index})
+}
+
+// selectPosition selects a line, its Request and the Endpoint of that Request.
+func (m *Model) selectPosition(history []*store.Request, position historyPosition) {
 	selection := &m.inspect.selection
-	if id := visible[index].ID; id != selection.requestID {
-		selection.requestID = id
-		selection.detailOffset = 0
+	request := history[position.index]
+	selection.endpoint = endpointOf(request)
+	selection.requestID = request.ID
+	selection.line = position.line
+	if position.index == 0 {
+		m.markSeen(request)
 	}
-	if index == 0 {
-		selection.lastSeenID = m.newestRequestID(selection.slug)
+}
+
+// markSeen stops counting r and older Requests of its Endpoint as new.
+func (m *Model) markSeen(r *store.Request) {
+	selection := &m.inspect.selection
+	if id, ok := selection.seen.newestID(endpointOf(r)); ok && id == r.ID {
+		return
 	}
+	selection.seen = selection.seen.with(r, groupByEndpoint(m.store.GetRequests(r.ChannelSlug)))
 }
 
 func (m *Model) deselectRequest() {
-	m.inspect.selection.requestID = ""
-	m.inspect.selection.detailOffset = 0
-}
-
-func (m *Model) newestRequestID(slug string) string {
-	requests := m.store.GetRequests(slug)
-	if len(requests) == 0 {
-		return ""
-	}
-	return requests[0].ID
+	selection := &m.inspect.selection
+	selection.endpoint = endpoint{slug: selection.endpoint.slug}
+	selection.requestID = ""
+	selection.line = 0
 }
 
 // syncSelection repairs the selection after the store has changed. It never
@@ -220,26 +317,44 @@ func (m *Model) syncSelection() {
 	selection := &m.inspect.selection
 
 	channels := m.visibleChannels()
-	if indexOfChannel(channels, selection.slug) < 0 {
-		*selection = inspectSelection{slug: firstCreatedSlug(channels)}
+	if indexOfChannel(channels, selection.endpoint.slug) < 0 {
+		*selection = inspectSelection{endpoint: endpoint{slug: firstCreatedSlug(channels)}}
 	}
 
-	requests := m.visibleRequests()
-	if indexOfRequest(requests, selection.requestID) >= 0 {
+	groups := m.visibleEndpoints()
+	if len(groups) == 0 {
+		m.deselectRequest()
 		return
 	}
-	if len(requests) == 0 {
-		m.deselectRequest()
+	if selection.requestID == "" {
+		m.selectFirstArrival(groups)
+		return
+	}
+	index := indexOfEndpoint(groups, selection.endpoint)
+	if index < 0 {
+		m.selectRequest(groups[len(groups)-1].history, 0)
 		return
 	}
 	// The store removes the oldest Requests first, so everything older than a
 	// removed Request is gone too and the oldest one left is its neighbour.
-	// When nothing was selected, the oldest is the first one that arrived.
-	oldest := len(requests) - 1
-	if selection.requestID == "" {
-		selection.lastSeenID = requests[oldest].ID
+	if history := groups[index].history; indexOfRequest(history, selection.requestID) < 0 {
+		m.selectRequest(history, len(history)-1)
+		return
 	}
-	m.selectRequest(requests, oldest)
+	// The selected Request gets shorter when a newer one takes over the response
+	// to the next call.
+	m.correctHistoryLine(historyPage.within)
+}
+
+// selectFirstArrival selects the oldest Request, so that the ones that arrived
+// after it count as new.
+func (m *Model) selectFirstArrival(groups []endpointGroup) {
+	history := slices.MinFunc(groups, func(a, b endpointGroup) int {
+		return a.oldest().ReceivedAt.Compare(b.oldest().ReceivedAt)
+	}).history
+	oldest := len(history) - 1
+	m.markSeen(history[oldest])
+	m.selectRequest(history, oldest)
 }
 
 func firstCreatedSlug(channels []*store.Channel) string {
@@ -255,11 +370,14 @@ func firstCreatedSlug(channels []*store.Channel) string {
 // they started from comes back whenever the filter shows it.
 func (m *Model) startPaneFilter() {
 	target := m.inspect.focus
-	if target == paneDetail {
+	if target == paneHistory {
 		return
 	}
 	before := m.inspect.selection
 	m.startFilter(m.inspect.filters[target], func(m *Model, value string) {
+		if before.requestID == "" && m.isInChannelOf(before) {
+			before = m.inspect.selection // the first Request arrived meanwhile
+		}
 		m.applyFilter(target, value, before)
 	})
 }
@@ -275,22 +393,35 @@ func (m *Model) applyFilter(target pane, value string, preferred inspectSelectio
 		m.inspect.selection = inspectSelection{}
 		return
 	}
-	m.selectChannel(channels[max(0, indexOfChannel(channels, preferred.slug))].Slug)
+	m.selectChannel(channels[max(0, indexOfChannel(channels, preferred.endpoint.slug))].Slug)
 
-	requests := m.visibleRequests()
-	if len(requests) == 0 {
-		m.deselectRequest()
+	selection := m.inspect.selection
+	isShown := selection.requestID != "" && m.matchesEndpointFilter(selection.endpoint)
+	if groups := m.visibleEndpoints(); !isShown && len(groups) > 0 {
+		m.selectRequest(groups[0].history, 0)
 		return
 	}
-	m.selectRequest(requests, max(0, indexOfRequest(requests, m.inspect.selection.requestID)))
+	m.syncSelection()
+}
+
+// isInChannelOf reports whether the current selection is in the same Channel as
+// before, or before has none.
+func (m *Model) isInChannelOf(before inspectSelection) bool {
+	return before.endpoint.slug == "" || before.endpoint.slug == m.inspect.selection.endpoint.slug
 }
 
 func (m *Model) selectedChannel() (*store.Channel, bool) {
-	return m.store.GetChannel(m.inspect.selection.slug)
+	return m.store.GetChannel(m.inspect.selection.endpoint.slug)
 }
 
 func (m *Model) selectedRequest() (*store.Request, bool) {
-	return m.store.GetRequest(m.inspect.selection.slug, m.inspect.selection.requestID)
+	return m.store.GetRequest(m.inspect.selection.endpoint.slug, m.inspect.selection.requestID)
+}
+
+// selectedHistory returns the Requests of the selected Endpoint, newest first.
+func (m *Model) selectedHistory() []*store.Request {
+	selected := m.inspect.selection.endpoint
+	return historyOf(m.store.GetRequests(selected.slug), selected)
 }
 
 func (m *Model) visibleChannels() []*store.Channel {
@@ -299,23 +430,19 @@ func (m *Model) visibleChannels() []*store.Channel {
 	})
 }
 
-// visibleRequests returns the selected Channel's Requests that match the
-// filter, newest first.
-func (m *Model) visibleRequests() []*store.Request {
-	return slices.DeleteFunc(m.store.GetRequests(m.inspect.selection.slug), func(r *store.Request) bool {
-		return !m.matchesRequestFilter(r)
+// visibleEndpoints returns the selected Channel's Endpoints that match the
+// filter, with the most recent Request first.
+func (m *Model) visibleEndpoints() []endpointGroup {
+	groups := groupByEndpoint(m.store.GetRequests(m.inspect.selection.endpoint.slug))
+	return slices.DeleteFunc(groups, func(g endpointGroup) bool {
+		return !m.matchesEndpointFilter(g.endpoint)
 	})
 }
 
 func (m *Model) newRequestCount() int {
 	count := 0
-	for _, r := range m.store.GetRequests(m.inspect.selection.slug) {
-		if r.ID == m.inspect.selection.lastSeenID {
-			break
-		}
-		if m.matchesRequestFilter(r) {
-			count++
-		}
+	for _, g := range m.visibleEndpoints() {
+		count += m.inspect.selection.seen.newCount(g)
 	}
 	return count
 }
@@ -324,9 +451,9 @@ func (m *Model) matchesChannelFilter(slug string) bool {
 	return containsIgnoringCase(slug, m.inspect.filters[paneChannels])
 }
 
-func (m *Model) matchesRequestFilter(r *store.Request) bool {
-	filter := m.inspect.filters[paneRequests]
-	return containsIgnoringCase(r.Method, filter) || containsIgnoringCase(pathInChannel(r), filter)
+func (m *Model) matchesEndpointFilter(e endpoint) bool {
+	filter := m.inspect.filters[paneEndpoints]
+	return containsIgnoringCase(e.method, filter) || containsIgnoringCase(e.pathInChannel(), filter)
 }
 
 func containsIgnoringCase(text, part string) bool {
@@ -339,13 +466,4 @@ func indexOfChannel(channels []*store.Channel, slug string) int {
 
 func indexOfRequest(requests []*store.Request, id string) int {
 	return slices.IndexFunc(requests, func(r *store.Request) bool { return r.ID == id })
-}
-
-// pathInChannel is the Request's path without the Slug.
-func pathInChannel(r *store.Request) string {
-	path := strings.TrimPrefix(r.Path, "/"+r.ChannelSlug)
-	if path == "" {
-		return "/"
-	}
-	return path
 }

@@ -11,10 +11,10 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// ruleForm edits the Response Rule of one target. It keeps its own copy of the
-// target, so changes to the selection do not affect it.
+// ruleForm edits the Response Rule of one Endpoint. It keeps its own copy of
+// the Endpoint, so changes to the selection do not affect it.
 type ruleForm struct {
-	target ruleTarget
+	target endpoint
 	status textinput.Model
 	body   textarea.Model
 
@@ -33,7 +33,7 @@ type editorDoneMsg struct {
 	err  error
 }
 
-func newRuleForm(target ruleTarget, status int, body string) *ruleForm {
+func newRuleForm(target endpoint, status int, body string) *ruleForm {
 	f := &ruleForm{
 		target: target,
 		status: newTextInput("Status: ", strconv.Itoa(status)),

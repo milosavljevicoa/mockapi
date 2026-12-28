@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -13,6 +14,8 @@ const (
 	minThreePaneWidth = 100
 	maxLeftPaneWidth  = 56 // fits the longest Slug
 	longestCommonVerb = len("OPTIONS")
+
+	marker, noMarker = "> ", "  " // what a list row starts with
 )
 
 // paneSize is the space inside a pane's borders.
@@ -20,6 +23,9 @@ type paneSize struct{ width, height int }
 
 // textWidth leaves one blank column next to each border.
 func (s paneSize) textWidth() int { return s.width - 2 }
+
+// labelWidth is the width of a list row without its marker.
+func (s paneSize) labelWidth() int { return s.textWidth() - len(marker) }
 
 type inspectLayout struct {
 	isThreePane bool
@@ -40,8 +46,8 @@ func newInspectLayout(width, height int) inspectLayout {
 	listsHeight := max(0, contentHeight-1)
 	channelsHeight := listsHeight / 3
 	layout.paneSizes[paneChannels] = paneSize{left, channelsHeight}
-	layout.paneSizes[paneRequests] = paneSize{left, listsHeight - channelsHeight}
-	layout.paneSizes[paneDetail] = paneSize{width - left - 3, contentHeight}
+	layout.paneSizes[paneEndpoints] = paneSize{left, listsHeight - channelsHeight}
+	layout.paneSizes[paneHistory] = paneSize{width - left - 3, contentHeight}
 	return layout
 }
 
@@ -67,18 +73,18 @@ func (m *Model) renderFocusedPane(layout inspectLayout) string {
 }
 
 func (m *Model) renderThreePanes(layout inspectLayout) string {
-	channelsSize, requestsSize := layout.paneSizes[paneChannels], layout.paneSizes[paneRequests]
-	detailSize := layout.paneSizes[paneDetail]
+	channelsSize, endpointsSize := layout.paneSizes[paneChannels], layout.paneSizes[paneEndpoints]
+	historySize := layout.paneSizes[paneHistory]
 
 	left := []string{m.titleRule(paneChannels, channelsSize)}
 	left = append(left, m.paneRows(paneChannels, channelsSize)...)
-	left = append(left, m.titleRule(paneRequests, requestsSize))
-	left = append(left, m.paneRows(paneRequests, requestsSize)...)
-	left = append(left, m.border(strings.Repeat("─", requestsSize.width), paneRequests))
+	left = append(left, m.titleRule(paneEndpoints, endpointsSize))
+	left = append(left, m.paneRows(paneEndpoints, endpointsSize)...)
+	left = append(left, m.border(strings.Repeat("─", endpointsSize.width), paneEndpoints))
 
-	right := []string{m.titleRule(paneDetail, detailSize)}
-	right = append(right, m.paneRows(paneDetail, detailSize)...)
-	right = append(right, m.border(strings.Repeat("─", detailSize.width), paneDetail))
+	right := []string{m.titleRule(paneHistory, historySize)}
+	right = append(right, m.paneRows(paneHistory, historySize)...)
+	right = append(right, m.border(strings.Repeat("─", historySize.width), paneHistory))
 
 	divider := channelsSize.height + 1
 	rows := make([]string, min(len(left), len(right)))
@@ -86,9 +92,9 @@ func (m *Model) renderThreePanes(layout inspectLayout) string {
 		leftPanes := []pane{paneChannels}
 		switch {
 		case i == divider:
-			leftPanes = []pane{paneChannels, paneRequests}
+			leftPanes = []pane{paneChannels, paneEndpoints}
 		case i > divider:
-			leftPanes = []pane{paneRequests}
+			leftPanes = []pane{paneEndpoints}
 		}
 
 		outer, middle, end := "│", "│", "│"
@@ -101,8 +107,8 @@ func (m *Model) renderThreePanes(layout inspectLayout) string {
 			outer, middle, end = "╰", "┴", "╯"
 		}
 		rows[i] = m.border(outer, leftPanes...) + left[i] +
-			m.border(middle, append(leftPanes, paneDetail)...) + right[i] +
-			m.border(end, paneDetail)
+			m.border(middle, append(leftPanes, paneHistory)...) + right[i] +
+			m.border(end, paneHistory)
 	}
 	return strings.Join(rows, "\n")
 }
@@ -130,15 +136,26 @@ func (m *Model) paneTitle(p pane) string {
 	switch p {
 	case paneChannels:
 		return "1 Channels" + m.filterLabel(p)
-	case paneRequests:
-		title := "2 Requests"
+	case paneEndpoints:
+		title := "2 Endpoints"
 		if count := m.newRequestCount(); count > 0 {
 			title += fmt.Sprintf(" · %d new", count)
 		}
 		return title + m.filterLabel(p)
 	default:
-		return "3 Request"
+		return m.historyTitle()
 	}
+}
+
+func (m *Model) historyTitle() string {
+	const title = "3 History"
+	history := m.selectedHistory()
+	if len(history) == 0 {
+		return title
+	}
+	index := m.selectedIndex(history)
+	receivedAt := history[index].ReceivedAt.Local().Format("15:04:05")
+	return fmt.Sprintf("%s · %d of %d · %s", title, index+1, len(history), receivedAt)
 }
 
 func (m *Model) filterLabel(p pane) string {
@@ -154,12 +171,10 @@ func (m *Model) paneRows(p pane, size paneSize) []string {
 	switch p {
 	case paneChannels:
 		lines = m.channelLines(size)
-	case paneRequests:
-		lines = m.requestLines(size)
-	case paneDetail:
-		lines = m.detailLines(size.textWidth())
-		offset := min(m.inspect.selection.detailOffset, max(0, len(lines)-size.height))
-		lines = lines[offset:]
+	case paneEndpoints:
+		lines = m.endpointLines(size)
+	case paneHistory:
+		lines = m.historyLines(size)
 	}
 
 	rows := make([]string, size.height)
@@ -180,52 +195,81 @@ func (m *Model) channelLines(size paneSize) []string {
 	}
 	items := make([]listItem, len(channels))
 	for i, c := range channels {
-		items[i].label = c.Slug
+		items[i].label = shorten(c.Slug, size.labelWidth())
 	}
-	return m.listLines(paneChannels, items, indexOfChannel(channels, m.inspect.selection.slug), size)
+	return m.listLines(paneChannels, items, indexOfChannel(channels, m.inspect.selection.endpoint.slug), size)
 }
 
-func (m *Model) requestLines(size paneSize) []string {
-	requests := m.visibleRequests()
-	if len(requests) == 0 {
-		return m.noRequestsHint().lines(size.textWidth())
+func (m *Model) endpointLines(size paneSize) []string {
+	groups := m.visibleEndpoints()
+	if len(groups) == 0 {
+		return m.noEndpointsHint().lines(size.textWidth())
 	}
 
+	counts := m.endpointCounts(groups)
+	maxLabelWidth := size.labelWidth() - len(counts[0])
 	methodWidth := 0
-	for _, r := range requests {
-		methodWidth = max(methodWidth, min(len(r.Method), longestCommonVerb))
+	for _, g := range groups {
+		methodWidth = max(methodWidth, min(len(g.endpoint.method), longestCommonVerb))
 	}
-	items := make([]listItem, len(requests))
-	for i, r := range requests {
-		items[i] = listItem{
-			label:  fmt.Sprintf("%-*s %s", methodWidth, sanitizeLine(r.Method), sanitizeLine(pathInChannel(r))),
-			method: r.Method,
+
+	items := make([]listItem, len(groups))
+	labelWidth := 0
+	for i, g := range groups {
+		label := fmt.Sprintf("%-*s %s", methodWidth, sanitizeLine(g.endpoint.method), sanitizeLine(g.endpoint.pathInChannel()))
+		items[i] = listItem{label: shorten(label, maxLabelWidth), method: g.endpoint.method, counts: counts[i]}
+		labelWidth = max(labelWidth, m.widthMethod.StringWidth(items[i].label))
+	}
+	for i := range items {
+		items[i].label = m.padRight(items[i].label, labelWidth)
+	}
+	return m.listLines(paneEndpoints, items, indexOfEndpoint(groups, m.inspect.selection.endpoint), size)
+}
+
+// endpointCounts returns the number of Requests and of new ones for each
+// Endpoint, in columns of the same width.
+func (m *Model) endpointCounts(groups []endpointGroup) []string {
+	const gap = 3
+
+	totals, news := make([]string, len(groups)), make([]string, len(groups))
+	totalWidth, newWidth := 0, 0
+	for i, g := range groups {
+		totals[i] = strconv.Itoa(len(g.history))
+		totalWidth = max(totalWidth, gap+len(totals[i]))
+		if count := m.inspect.selection.seen.newCount(g); count > 0 {
+			news[i] = fmt.Sprintf("  +%d", count)
+			newWidth = max(newWidth, len(news[i]))
 		}
 	}
-	return m.listLines(paneRequests, items, indexOfRequest(requests, m.inspect.selection.requestID), size)
+
+	counts := make([]string, len(groups))
+	for i := range groups {
+		counts[i] = fmt.Sprintf("%*s%*s", totalWidth, totals[i], newWidth, news[i])
+	}
+	return counts
 }
 
 type listItem struct {
 	label  string
-	method string // what label starts with, if it is a Request
+	method string // what label starts with, if it is an Endpoint
+	counts string // shown after label
 }
 
-// listLines returns the rows around the selected one, which it marks.
+// listLines returns the rows around the selected one, which it marks. Labels and
+// counts must fit in size.labelWidth together.
 func (m *Model) listLines(p pane, items []listItem, selected int, size paneSize) []string {
-	const marker, noMarker = "> ", "  "
-
 	first, end := visibleRange(len(items), selected, size.height)
 
 	var lines []string
 	for i := first; i < end; i++ {
-		label := shorten(items[i].label, size.textWidth()-len(marker))
+		item := items[i]
 		switch {
 		case i != selected:
-			lines = append(lines, noMarker+renderWithMethod(label, items[i].method, lipgloss.NewStyle()))
+			lines = append(lines, noMarker+renderWithMethod(item.label, item.method, lipgloss.NewStyle())+item.counts)
 		case p == m.inspect.focus:
-			lines = append(lines, focusedRowStyle.Render(m.padRight(marker+label, size.textWidth())))
+			lines = append(lines, focusedRowStyle.Render(m.padRight(marker+item.label+item.counts, size.textWidth())))
 		default:
-			lines = append(lines, accentStyle.Render(marker)+renderWithMethod(label, items[i].method, titleStyle))
+			lines = append(lines, accentStyle.Render(marker)+renderWithMethod(item.label, item.method, titleStyle)+titleStyle.Render(item.counts))
 		}
 	}
 	return lines
@@ -260,13 +304,13 @@ func (m *Model) noChannelsHint() hint {
 	return m.howToSend("No Channels yet.", "my-channel")
 }
 
-func (m *Model) noRequestsHint() hint {
-	slug := m.inspect.selection.slug
+func (m *Model) noEndpointsHint() hint {
+	slug := m.inspect.selection.endpoint.slug
 	if slug == "" {
-		return hint{text: "Select a Channel to see its Requests."}
+		return hint{text: "Select a Channel to see its Endpoints."}
 	}
-	if m.inspect.filters[paneRequests] != "" {
-		return hint{text: "No Request matches the filter. Press esc in this pane to clear it."}
+	if m.inspect.filters[paneEndpoints] != "" {
+		return hint{text: "No Endpoint matches the filter. Press esc in this pane to clear it."}
 	}
 	return m.howToSend("No Requests yet.", slug)
 }
@@ -282,22 +326,83 @@ func (m *Model) howToSend(reason, slug string) hint {
 	}
 }
 
-// detailLines returns all of Detail, of which the pane shows a part.
-func (m *Model) detailLines(width int) []string {
-	request, ok := m.selectedRequest()
-	if !ok {
-		return hint{text: "Select a Request to see its details."}.lines(width)
+// historyLines returns the rows of the History pane: the Endpoint, which stays
+// in place, and the visible part of the scroll below it.
+func (m *Model) historyLines(size paneSize) []string {
+	page := m.historyPageOf(size)
+	if len(page.requests) == 0 {
+		return hint{text: "Select an Endpoint to see its History."}.lines(size.textWidth())
 	}
+	return append(m.historyHeader(size), page.render(m.historyPosition(page))...)
+}
 
-	lines := wrapLines(sanitizeLine(request.Method+" "+request.Path), width)
-	lines[0] = renderWithMethod(lines[0], request.Method, titleStyle)
+func (m *Model) historyPageOf(size paneSize) historyPage {
+	width := size.textWidth() - selectionBarWidth
+	m.inspect.layouts.prepare(historyLayoutKey{
+		width:        width,
+		tab:          m.inspect.tab,
+		isShowingAll: m.inspect.isShowingAll,
+		isRaw:        m.inspect.isRaw,
+	})
+	history := m.selectedHistory()
+	separator := requestSeparator(size.textWidth())
+	return historyPage{
+		requests: history,
+		height:   max(1, size.height-len(m.historyHeader(size))),
+		layoutOf: func(index int) requestLayout {
+			request := history[index]
+			layout := requestLayout{own: m.inspect.layouts.ownLines(request.ID, func() []string {
+				return m.requestLines(request, width)
+			})}
+			if index == 0 && m.showsTab(tabResponse) {
+				layout.next = m.nextResponseLines(endpointOf(request), width)
+			}
+			if index < len(history)-1 {
+				layout.separator = separator
+			}
+			return layout
+		},
+	}
+}
+
+// historyHeader leaves at least one row for the scroll. On a small screen it
+// drops the blank row first and then shortens the path.
+func (m *Model) historyHeader(size paneSize) []string {
+	const (
+		maxPathLines  = 3
+		minScrollRows = 1
+	)
+	var tabBar []string
+	if !m.inspect.isShowingAll {
+		tabBar = []string{m.tabBar()}
+	}
+	available := size.height - minScrollRows - len(tabBar)
+
+	selected := m.inspect.selection.endpoint
+	lines := wrapLinesUpTo(max(1, min(maxPathLines, available)), selected.label(), size.textWidth())
+	lines[0] = renderWithMethod(lines[0], selected.method, titleStyle)
 	copy(lines[1:], renderEach(titleStyle, lines[1:]))
+	hasRoomForBlank := len(lines) < available
+
+	lines = append(lines, tabBar...)
+	if hasRoomForBlank {
+		lines = append(lines, "")
+	}
+	return lines[:min(len(lines), max(0, size.height-minScrollRows))]
+}
+
+func (m *Model) showsTab(tab detailTab) bool {
+	return m.inspect.isShowingAll || m.inspect.tab == tab
+}
+
+// requestLines returns everything about a Request that never changes.
+func (m *Model) requestLines(request *store.Request, width int) []string {
 	receivedAt := request.ReceivedAt.Local().Format("2006-01-02 15:04:05")
-	lines = append(lines, mutedStyle.Render(receivedAt), "")
+	status := statusStyle(request.ServedStatus).Render(strconv.Itoa(request.ServedStatus))
+	lines := []string{titleStyle.Render(receivedAt) + "   " + status}
 	if m.inspect.isShowingAll {
 		return append(lines, m.allTabsLines(request, width)...)
 	}
-	lines = append(lines, m.tabBar(), "")
 	return append(lines, m.tabLines(m.inspect.tab, request, width)...)
 }
 
@@ -332,12 +437,9 @@ func (m *Model) tabLines(tab detailTab, request *store.Request, width int) []str
 	case tabQuery:
 		return valueLines(request.Query, " = ", "(no query parameters)", width)
 	case tabResponse:
-		return m.responseLines(request, width)
+		return m.servedResponseLines(request, width)
 	default:
-		key := bodyLinesKey{requestID: request.ID, width: width, isRaw: m.inspect.isRaw}
-		return m.inspect.bodyLines.get(key, func() []string {
-			return m.renderBody(request.ContentType, request.Body, width)
-		})
+		return m.renderBody(request.ContentType, request.Body, width)
 	}
 }
 
@@ -354,24 +456,4 @@ func (m *Model) renderBody(contentType string, body []byte, width int) []string 
 		return highlightJSON(lines)
 	}
 	return lines
-}
-
-// bodyLinesCache keeps the last body shown, because formatting a large one on
-// every key press would make the application slow. Bodies never change.
-type bodyLinesCache struct {
-	key   bodyLinesKey
-	lines []string
-}
-
-type bodyLinesKey struct {
-	requestID string
-	width     int
-	isRaw     bool
-}
-
-func (c *bodyLinesCache) get(key bodyLinesKey, format func() []string) []string {
-	if c.lines == nil || c.key != key {
-		c.key, c.lines = key, format()
-	}
-	return c.lines
 }

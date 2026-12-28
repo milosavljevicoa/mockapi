@@ -8,18 +8,27 @@ import (
 	"mockapi/store"
 )
 
-// responseLines shows what the sender got, and what the next one would get.
-func (m *Model) responseLines(request *store.Request, width int) []string {
+func (m *Model) servedResponseLines(request *store.Request, width int) []string {
 	lines := []string{titleStyle.Render("Served Response")}
-	lines = append(lines, m.renderResponse(request.ServedStatus, request.ServedBody, width)...)
+	return append(lines, m.renderResponse(request.ServedStatus, request.ServedBody, width)...)
+}
 
-	source := "Default Response"
-	if m.store.HasResponseRule(request.ChannelSlug, request.Method, request.Path) {
-		source = "Response Rule"
+func (m *Model) nextResponseLines(e endpoint, width int) []string {
+	status, body := m.store.GetResponseRule(e.slug, e.method, e.path)
+	response := nextResponse{
+		hasRule: m.store.HasResponseRule(e.slug, e.method, e.path),
+		status:  status,
+		body:    server.ReceivableBody(e.method, status, body),
 	}
-	status, body := m.store.GetResponseRule(request.ChannelSlug, request.Method, request.Path)
-	lines = append(lines, "", titleStyle.Render("Next matching call: "+source))
-	return append(lines, m.renderResponse(status, server.ReceivableBody(request.Method, status, body), width)...)
+	return m.inspect.layouts.nextLines(response, func() []string {
+		source := "Default Response"
+		if response.hasRule {
+			source = "Response Rule"
+		}
+		lines := []string{""}
+		lines = append(lines, renderEach(titleStyle, wrapWords("Next matching call: "+source, width))...)
+		return append(lines, m.renderResponse(response.status, response.body, width)...)
+	})
 }
 
 func (m *Model) renderResponse(status int, body []byte, width int) []string {

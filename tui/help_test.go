@@ -25,7 +25,7 @@ func TestHelpListsTheActionsOnChannelsAndRequests(t *testing.T) {
 		"n                Create a Channel",
 		"y                Copy the selected Channel's URL",
 		"Y                Copy the selected Request's body",
-		"e                Edit the selected Request's Response Rule",
+		"e                Edit the Endpoint's Response Rule",
 		"D                Delete that Response Rule",
 		"dd               Clear the selected Channel's Requests",
 		"tab              Switch between status and body",
