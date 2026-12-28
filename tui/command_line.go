@@ -20,7 +20,6 @@ type commandLine struct {
 func (m *Model) openCommandLine() {
 	line := &commandLine{selected: noCompletion}
 	line.textOverlay = textOverlay{
-		mode:  "COMMAND",
 		input: newTextInput(":", ""),
 		onSubmit: func(m *Model, text string) tea.Cmd {
 			m.closeOverlay()

@@ -17,6 +17,7 @@ func TestQuittingStopsTheServer(t *testing.T) {
 	const ctrlC = "\x03"
 
 	for name, keys := range map[string]string{
+		"q":       "q",
 		"command": ":q\r",
 		"ctrl-c":  ctrlC,
 	} {

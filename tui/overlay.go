@@ -8,7 +8,6 @@ import (
 
 // overlay takes over all input while it is open.
 type overlay interface {
-	modeName() string
 	update(m *Model, msg tea.Msg) tea.Cmd
 	// footer is drawn above the status bar. The cursor, if any, is relative to
 	// the footer's top left corner.
@@ -36,7 +35,6 @@ func (m *Model) closeOverlay() {
 
 // textOverlay is a one-line input.
 type textOverlay struct {
-	mode     string
 	input    textinput.Model
 	onSubmit func(m *Model, value string) tea.Cmd
 	onCancel func(m *Model)
@@ -54,8 +52,6 @@ func newTextInput(label, initial string) textinput.Model {
 	input.Focus()
 	return input
 }
-
-func (o *textOverlay) modeName() string { return o.mode }
 
 func (o *textOverlay) update(m *Model, msg tea.Msg) tea.Cmd {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
@@ -101,7 +97,6 @@ func renderTextInput(input textinput.Model, width int) (string, *tea.Cursor) {
 // closeOverlay when it accepts it. esc closes the prompt.
 func (m *Model) askPrompt(label, initial string, onSubmit func(m *Model, value string) tea.Cmd) {
 	m.overlay = &textOverlay{
-		mode:     "PROMPT",
 		input:    newTextInput(sanitizeText(label)+": ", initial),
 		onSubmit: onSubmit,
 	}
@@ -111,7 +106,6 @@ func (m *Model) askPrompt(label, initial string, onSubmit func(m *Model, value s
 // its value; esc closes it and sends "".
 func (m *Model) startFilter(initial string, onChange func(m *Model, value string)) {
 	m.overlay = &textOverlay{
-		mode:  "FILTER",
 		input: newTextInput("/", initial),
 		onSubmit: func(m *Model, _ string) tea.Cmd {
 			m.closeOverlay()
@@ -126,8 +120,6 @@ type confirmOverlay struct {
 	question string
 	onYes    func(m *Model) tea.Cmd
 }
-
-func (o *confirmOverlay) modeName() string { return "CONFIRM" }
 
 func (o *confirmOverlay) update(m *Model, msg tea.Msg) tea.Cmd {
 	key, ok := msg.(tea.KeyPressMsg)

@@ -36,7 +36,7 @@ func TestStatusBarShowsTheKeysOfTheFocusedPane(t *testing.T) {
 func TestNarrowStatusBarDropsTheLastHints(t *testing.T) {
 	a := newAppInNormalMode(t)
 	a.resize(80, 24)
-	a.assertHints("enter open   n create   ? help")
+	a.assertHints("enter open   n create   y copy URL   ? help")
 	a.resize(minWidth, minHeight)
 	a.assertHints("? help")
 }

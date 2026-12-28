@@ -55,7 +55,7 @@ These are the main ones. Press `?` in the application for the full list.
 | `y` / `Y` | Copy the Channel's URL / the Request's body |
 | `e` / `D` | Edit / delete the Endpoint's Response Rule |
 | `dd` | Clear the Channel's Requests |
-| `ctrl-c` | Quit |
+| `q` | Quit |
 
 | Command | Action |
 |---|---|

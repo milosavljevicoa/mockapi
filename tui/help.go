@@ -23,10 +23,11 @@ func helpSections() []helpSection {
 		{title: "Anywhere", entries: []helpEntry{
 			{"ctrl-c", "Quit"},
 		}},
-		{title: "Normal mode", entries: []helpEntry{
+		{title: "Both views", entries: []helpEntry{
 			{":", "Open the command line"},
 			{"?", "Open help"},
 			{"w", "Switch between the Inspect View and the Watch View"},
+			{"q", "Quit"},
 		}},
 		{title: "Inspect View", entries: []helpEntry{
 			{"1 / 2 / 3", "Focus Channels, Endpoints or History"},
@@ -121,8 +122,6 @@ type helpOverlay struct {
 func (m *Model) openHelp() {
 	m.overlay = &helpOverlay{}
 }
-
-func (o *helpOverlay) modeName() string { return "HELP" }
 
 func (o *helpOverlay) update(m *Model, msg tea.Msg) tea.Cmd {
 	key, ok := msg.(tea.KeyPressMsg)

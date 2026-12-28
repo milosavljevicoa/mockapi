@@ -25,9 +25,6 @@ var (
 
 	focusedTitleStyle = titleStyle.Foreground(accentColor)
 	focusedRowStyle   = focusedTitleStyle.Reverse(true)
-
-	normalModeStyle = titleStyle.Foreground(accentColor).Reverse(true)
-	inputModeStyle  = titleStyle.Foreground(warningColor).Reverse(true)
 )
 
 var methodStyles = map[string]lipgloss.Style{

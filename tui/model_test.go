@@ -144,9 +144,31 @@ func (a *app) assertShows(want string) {
 
 func (a *app) assertMode(want string) {
 	a.t.Helper()
-	lines := strings.Split(a.screen(), "\n")
-	if status := lines[len(lines)-1]; !strings.HasPrefix(status, " "+want+" ") {
-		a.t.Errorf("status bar = %q, want mode %s", status, want)
+	if got := a.mode(); got != want {
+		a.t.Errorf("mode = %s, want %s", got, want)
+	}
+}
+
+// mode names what takes the input. The screen does not show it.
+func (a *app) mode() string {
+	switch o := a.model.overlay.(type) {
+	case nil:
+		return "NORMAL"
+	case *commandLine:
+		return "COMMAND"
+	case *textOverlay:
+		if o.input.Prompt == "/" {
+			return "FILTER"
+		}
+		return "PROMPT"
+	case *confirmOverlay:
+		return "CONFIRM"
+	case *helpOverlay:
+		return "HELP"
+	case *ruleForm:
+		return "RULE"
+	default:
+		return fmt.Sprintf("%T", o)
 	}
 }
 
@@ -297,7 +319,9 @@ func TestStatusBarAtEveryWidth(t *testing.T) {
 	for range 12 {
 		a.store.AddRequest(&store.Request{ChannelSlug: "abc"})
 	}
-	a.assertShows(fmt.Sprintf(" NORMAL    ● :%d   12/100 requests ", port))
+	if want := fmt.Sprintf(" ● :%d   12/100 requests ", port); !strings.HasPrefix(a.statusBar(), want) {
+		t.Errorf("status bar = %q, want it to start with %q", a.statusBar(), want)
+	}
 	if !strings.HasSuffix(a.screen(), " ? help ") {
 		t.Error("the help key is not at the right edge")
 	}
@@ -305,7 +329,7 @@ func TestStatusBarAtEveryWidth(t *testing.T) {
 	a.press(":")
 	for width := minWidth; width <= 80; width++ {
 		a.resize(width, minHeight)
-		for _, want := range []string{"COMMAND", fmt.Sprintf("● :%d", port), "12/100", "? help"} {
+		for _, want := range []string{fmt.Sprintf("● :%d", port), "12/100 requests", "? help"} {
 			a.assertShows(want)
 		}
 	}
@@ -376,6 +400,18 @@ func TestStoreChangesUpdateTheScreenWithoutAKeyPress(t *testing.T) {
 			t.Fatal("no message after a store change")
 		}
 		a.assertShows(fmt.Sprintf("%d/100 requests", i))
+	}
+}
+
+func TestQQuitsFromBothViews(t *testing.T) {
+	for name, keys := range map[string][]string{"inspect": {"q"}, "watch": {"w", "q"}} {
+		t.Run(name, func(t *testing.T) {
+			a := newAppInNormalMode(t)
+			a.press(keys...)
+			if !a.quit {
+				t.Error("q did not quit")
+			}
+		})
 	}
 }
 

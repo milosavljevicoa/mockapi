@@ -76,8 +76,6 @@ func (f *ruleForm) bodyText() string {
 	return f.source
 }
 
-func (f *ruleForm) modeName() string { return "RULE" }
-
 func (f *ruleForm) update(m *Model, msg tea.Msg) tea.Cmd {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		if f.isEditorOpen {

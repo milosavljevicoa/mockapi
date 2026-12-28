@@ -154,6 +154,8 @@ func (m *Model) handleNormalKey(key tea.KeyPressMsg) tea.Cmd {
 	case "w":
 		m.toggleView()
 		return nil
+	case "q":
+		return tea.Quit
 	}
 	if m.view == viewWatch {
 		m.handleWatchKey(name)

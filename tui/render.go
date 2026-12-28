@@ -120,20 +120,13 @@ func (m Model) renderNotice() string {
 }
 
 func (m Model) statusBar() string {
-	mode := normalModeStyle.Render(" NORMAL ")
-	if m.overlay != nil {
-		mode = inputModeStyle.Render(" " + m.overlay.modeName() + " ")
-	}
 	serverState := mutedStyle.Render("○ stopped")
 	if port, running := m.server.Port(); running {
 		serverState = successStyle.Render("●") + fmt.Sprintf(" :%d", port)
 	}
-	count := fmt.Sprintf("%d/%d", len(m.store.ListRequests()), m.store.Cap())
+	count := fmt.Sprintf("%d/%d requests", len(m.store.ListRequests()), m.store.Cap())
 
-	state := widestFitting(m.width-lipgloss.Width(renderKeyHints(nil, 0)),
-		strings.Join([]string{mode, serverState, mutedStyle.Render(count + " requests")}, "   "),
-		strings.Join([]string{mode, serverState, mutedStyle.Render(count)}, " "),
-	)
+	state := " " + serverState + "   " + mutedStyle.Render(count) + "  "
 	hints := renderKeyHints(m.keyHints(), m.width-lipgloss.Width(state))
 	return lipgloss.NewStyle().Width(m.width-lipgloss.Width(hints)).MaxHeight(1).Render(state) + hints
 }
